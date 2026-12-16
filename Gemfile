@@ -5,3 +5,5 @@ source 'https://rubygems.org'
 gemspec
 
 gem 'rubocop-legion'
+gem 'sequel'
+gem 'sqlite3'

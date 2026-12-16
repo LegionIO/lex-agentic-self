@@ -144,29 +144,33 @@ module Legion
               end
 
               def load_from_local
+                return unless local_available?
+
                 db = local_data_connection
-                meta = db[:identity_meta].first
-                raw = meta && meta[:entropy_history]
-                parsed_history = raw && !raw.empty? ? ::JSON.parse(raw) : []
-                versioned_statistics = parsed_history.is_a?(Hash) &&
-                                       parsed_history['format'].to_i == PERSISTENCE_FORMAT
+                db.transaction do
+                  meta = db[:identity_meta].first
+                  raw = meta && meta[:entropy_history]
+                  parsed_history = raw && !raw.empty? ? ::JSON.parse(raw) : []
+                  versioned_statistics = parsed_history.is_a?(Hash) &&
+                                         parsed_history['format'].to_i == PERSISTENCE_FORMAT
 
-                db[:identity_fingerprint].each do |row|
-                  dim = row[:dimension].to_sym
-                  next unless @model.key?(dim)
+                  db[:identity_fingerprint].each do |row|
+                    dim = row[:dimension].to_sym
+                    next unless @model.key?(dim)
 
-                  variance = row[:variance].to_f
-                  variance **= 2 unless versioned_statistics
-                  @model[dim][:mean]          = row[:mean].to_f
-                  @model[dim][:variance]      = variance
-                  @model[dim][:observations]  = row[:observations].to_i
-                  @model[dim][:last_observed] = row[:last_observed]
-                end
+                    variance = row[:variance].to_f
+                    variance **= 2 unless versioned_statistics
+                    @model[dim][:mean]          = row[:mean].to_f
+                    @model[dim][:variance]      = variance
+                    @model[dim][:observations]  = row[:observations].to_i
+                    @model[dim][:last_observed] = row[:last_observed]
+                  end
 
-                if meta
-                  @observation_count = meta[:observation_count].to_i
-                  entries = parsed_history.is_a?(Hash) ? parsed_history['entries'] : parsed_history
-                  @entropy_history = entries.map { |e| { entropy: e['entropy'].to_f, at: Time.parse(e['at']) } } if entries.is_a?(Array)
+                  if meta
+                    @observation_count = meta[:observation_count].to_i
+                    entries = parsed_history.is_a?(Hash) ? parsed_history['entries'] : parsed_history
+                    @entropy_history = entries.map { |e| { entropy: e['entropy'].to_f, at: Time.parse(e['at']) } } if entries.is_a?(Array)
+                  end
                 end
 
                 true

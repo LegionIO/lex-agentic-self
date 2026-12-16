@@ -9,6 +9,7 @@
 begin
   require 'sequel'
   require 'sqlite3'
+  require 'tempfile'
   SEQUEL_AVAILABLE = true
 rescue LoadError
   SEQUEL_AVAILABLE = false
@@ -20,7 +21,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
   # ---------------------------------------------------------------------------
 
   def build_in_memory_db
-    db = Sequel.sqlite
+    build_sqlite_db
+  end
+
+  def build_sqlite_db(path: nil)
+    db = path ? Sequel.sqlite(path, timeout: 5000) : Sequel.sqlite
     db.create_table(:identity_fingerprint) do
       primary_key :id
       String  :dimension,     null: false, unique: true
@@ -96,7 +101,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
           fp.current_entropy(vocabulary_patterns: 0.6)
           fp.save_to_local
 
-          db[:identity_meta].first
+          meta = db[:identity_meta].first
+          parsed = JSON.parse(meta[:entropy_history])
           expect(parsed['format']).to eq(2)
           expect(parsed['entries'].size).to eq(2)
           expect(parsed['entries'].first).to have_key('entropy')
@@ -183,10 +189,65 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
 
         it 'rolls back fingerprint rows if the version marker cannot be saved' do
           fp = described_class.new
-          allow(db[:identity_meta]).to receive(:insert).and_raise(StandardError, 'marker write failed')
+          db.run(<<~SQL)
+            CREATE TRIGGER fail_identity_meta_insert
+            BEFORE INSERT ON identity_meta
+            BEGIN
+              SELECT RAISE(FAIL, 'marker write failed');
+            END;
+          SQL
 
           expect(fp.save_to_local).to be false
           expect(db[:identity_fingerprint].count).to eq(0)
+        end
+
+        it 'loads a consistent snapshot while a legacy store is upgraded' do
+          Tempfile.create(['identity-fingerprint', '.sqlite3']) do |file|
+            file.close
+            db1 = build_sqlite_db(path: file.path)
+            db2 = Sequel.sqlite(file.path, timeout: 5000)
+            db1[:identity_fingerprint].insert(
+              dimension: 'communication_cadence',
+              mean: 0.5, variance: 0.3, observations: 1,
+              last_observed: Time.now.utc
+            )
+            db1[:identity_meta].insert(observation_count: 1, entropy_history: JSON.generate([]))
+
+            stub_local(db1)
+            loader = described_class.new
+            writer = described_class.new
+            allow(loader).to receive(:local_data_connection).and_return(db1)
+            allow(writer).to receive(:local_data_connection).and_return(db2)
+
+            writer_ready = Queue.new
+            release_writer = Queue.new
+
+            writer_thread = nil
+            db1.transaction do
+              db1[:identity_meta].first
+              writer_thread = Thread.new do
+                writer_ready << true
+                release_writer.pop
+                writer.save_to_local
+              end
+              writer_ready.pop
+
+              expect(loader.load_from_local).to be true
+              expect(loader.model[:communication_cadence][:variance])
+                .to be_within(0.000001).of(0.09)
+            end
+            release_writer << true
+
+            expect(writer_thread.value).to be true
+            reloaded = described_class.new
+            allow(reloaded).to receive(:local_data_connection).and_return(db2)
+            reloaded.load_from_local
+            expect(reloaded.model[:communication_cadence][:variance])
+              .to be_within(0.000001).of(writer.model[:communication_cadence][:variance])
+          ensure
+            db1&.disconnect
+            db2&.disconnect
+          end
         end
 
         it 'ignores DB rows for unknown dimensions' do
