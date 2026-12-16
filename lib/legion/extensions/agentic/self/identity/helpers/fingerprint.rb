@@ -32,8 +32,8 @@ module Legion
                 alpha = Dimensions::OBSERVATION_ALPHA
                 old_mean = dim[:mean]
                 dim[:mean] = (alpha * value) + ((1.0 - alpha) * old_mean)
-                deviation = (value - dim[:mean]).abs
-                dim[:variance] = (alpha * deviation) + ((1.0 - alpha) * dim[:variance])
+                dim[:variance] = ((1.0 - alpha) * dim[:variance]) +
+                                 (alpha * (value - old_mean) * (value - dim[:mean]))
                 dim[:last_observed] = Time.now.utc
               end
 

@@ -19,6 +19,17 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
       10.times { fp.observe(:vocabulary_patterns, 0.9) }
       expect(fp.model[:vocabulary_patterns][:mean]).to be > original
     end
+
+    it 'tracks exponentially weighted variance rather than absolute deviation' do
+      fp.model[:communication_cadence][:variance] = 0.0
+      fp.observe(:communication_cadence, 0.7)
+      expect(fp.model[:communication_cadence][:mean]).to be_within(0.000001).of(0.52)
+      expect(fp.model[:communication_cadence][:variance]).to be_within(0.000001).of(0.0036)
+
+      fp.observe(:communication_cadence, 0.3)
+      expect(fp.model[:communication_cadence][:mean]).to be_within(0.000001).of(0.498)
+      expect(fp.model[:communication_cadence][:variance]).to be_within(0.000001).of(0.007596)
+    end
   end
 
   describe '#observe_all' do

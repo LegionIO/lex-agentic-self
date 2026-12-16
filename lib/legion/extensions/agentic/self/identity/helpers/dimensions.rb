@@ -43,8 +43,9 @@ module Legion
                   baseline = model[dim]
                   next 0.0 unless baseline && baseline[:observations].positive?
 
-                  # Weighted divergence from established baseline
-                  (obs - baseline[:mean]).abs / [baseline[:variance].to_f, 0.1].max
+                  # Standardize by sigma, retaining a minimum scale for constant baselines.
+                  sigma = [Math.sqrt(baseline[:variance].to_f), 0.1].max
+                  (obs - baseline[:mean]).abs / sigma
                 end
 
                 return 0.5 if divergences.empty?
