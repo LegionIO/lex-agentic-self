@@ -20,10 +20,6 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
   # Helpers for setting up the in-memory DB (shared between contexts)
   # ---------------------------------------------------------------------------
 
-  def build_in_memory_db
-    build_sqlite_db
-  end
-
   def build_sqlite_db(path: nil)
     db = path ? Sequel.sqlite(path, timeout: 5000) : Sequel.sqlite
     db.create_table(:identity_fingerprint) do
@@ -57,7 +53,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
 
   if SEQUEL_AVAILABLE
     context 'with an in-memory SQLite database' do
-      let(:db) { build_in_memory_db }
+      let(:db) { build_sqlite_db }
 
       before { stub_local(db) }
 
@@ -205,6 +201,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
           Tempfile.create(['identity-fingerprint', '.sqlite3']) do |file|
             file.close
             db1 = build_sqlite_db(path: file.path)
+            db1.run('PRAGMA journal_mode = WAL')
             db2 = Sequel.sqlite(file.path, timeout: 5000)
             db1[:identity_fingerprint].insert(
               dimension: 'communication_cadence',
@@ -219,26 +216,22 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
             allow(loader).to receive(:local_data_connection).and_return(db1)
             allow(writer).to receive(:local_data_connection).and_return(db2)
 
-            writer_ready = Queue.new
-            release_writer = Queue.new
-
-            writer_thread = nil
-            db1.transaction do
-              db1[:identity_meta].first
-              writer_thread = Thread.new do
-                writer_ready << true
-                release_writer.pop
-                writer.save_to_local
+            saved = nil
+            upgrade = -> { saved ||= writer.save_to_local }
+            metadata = db1[:identity_meta].with_extend do
+              define_method(:first) do |*args|
+                super(*args).tap { upgrade.call }
               end
-              writer_ready.pop
-
-              expect(loader.load_from_local).to be true
-              expect(loader.model[:communication_cadence][:variance])
-                .to be_within(0.000001).of(0.09)
             end
-            release_writer << true
+            allow(db1).to receive(:[]).and_call_original
+            allow(db1).to receive(:[]).with(:identity_meta).and_return(metadata)
 
-            expect(writer_thread.value).to be true
+            expect(loader.load_from_local).to be true
+            expect(saved).to be true
+            expect(loader.model[:communication_cadence][:variance])
+              .to be_within(0.000001).of(0.09)
+            expect(db2[:identity_fingerprint].where(dimension: 'communication_cadence').get(:variance))
+              .to be_within(0.000001).of(0.09)
             reloaded = described_class.new
             allow(reloaded).to receive(:local_data_connection).and_return(db2)
             reloaded.load_from_local
