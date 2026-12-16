@@ -10,6 +10,8 @@ module Legion
         module Identity
           module Helpers
             class Fingerprint
+              PERSISTENCE_FORMAT = 2
+
               include Legion::Data::Helper if defined?(Legion::Data::Helper)
 
               attr_reader :model, :observation_count, :entropy_history
@@ -99,34 +101,40 @@ module Legion
 
                 db = local_data_connection
 
-                @model.each do |dimension, data|
-                  existing = db[:identity_fingerprint].where(dimension: dimension.to_s).first
-                  row = {
-                    dimension:     dimension.to_s,
-                    mean:          data[:mean],
-                    variance:      data[:variance],
-                    observations:  data[:observations],
-                    last_observed: data[:last_observed]
-                  }
-                  if existing
-                    db[:identity_fingerprint].where(dimension: dimension.to_s).update(row)
-                  else
-                    db[:identity_fingerprint].insert(row)
+                db.transaction do
+                  @model.each do |dimension, data|
+                    existing = db[:identity_fingerprint].where(dimension: dimension.to_s).first
+                    row = {
+                      dimension:     dimension.to_s,
+                      mean:          data[:mean],
+                      variance:      data[:variance],
+                      observations:  data[:observations],
+                      last_observed: data[:last_observed]
+                    }
+                    if existing
+                      db[:identity_fingerprint].where(dimension: dimension.to_s).update(row)
+                    else
+                      db[:identity_fingerprint].insert(row)
+                    end
                   end
-                end
 
-                history_json = ::JSON.generate(@entropy_history.map { |e| { entropy: e[:entropy], at: e[:at].iso8601 } })
-                meta = db[:identity_meta].first
-                if meta
-                  db[:identity_meta].where(id: meta[:id]).update(
-                    observation_count: @observation_count,
-                    entropy_history:   history_json
-                  )
-                else
-                  db[:identity_meta].insert(
-                    observation_count: @observation_count,
-                    entropy_history:   history_json
-                  )
+                  history_payload = {
+                    format:  PERSISTENCE_FORMAT,
+                    entries: @entropy_history.map { |e| { entropy: e[:entropy], at: e[:at].iso8601 } }
+                  }
+                  history_json = ::JSON.generate(history_payload)
+                  meta = db[:identity_meta].first
+                  if meta
+                    db[:identity_meta].where(id: meta[:id]).update(
+                      observation_count: @observation_count,
+                      entropy_history:   history_json
+                    )
+                  else
+                    db[:identity_meta].insert(
+                      observation_count: @observation_count,
+                      entropy_history:   history_json
+                    )
+                  end
                 end
 
                 true
@@ -136,28 +144,29 @@ module Legion
               end
 
               def load_from_local
-                return unless local_available?
-
                 db = local_data_connection
+                meta = db[:identity_meta].first
+                raw = meta && meta[:entropy_history]
+                parsed_history = raw && !raw.empty? ? ::JSON.parse(raw) : []
+                versioned_statistics = parsed_history.is_a?(Hash) &&
+                                       parsed_history['format'].to_i == PERSISTENCE_FORMAT
 
                 db[:identity_fingerprint].each do |row|
                   dim = row[:dimension].to_sym
                   next unless @model.key?(dim)
 
+                  variance = row[:variance].to_f
+                  variance **= 2 unless versioned_statistics
                   @model[dim][:mean]          = row[:mean].to_f
-                  @model[dim][:variance]      = row[:variance].to_f
+                  @model[dim][:variance]      = variance
                   @model[dim][:observations]  = row[:observations].to_i
                   @model[dim][:last_observed] = row[:last_observed]
                 end
 
-                meta = db[:identity_meta].first
                 if meta
                   @observation_count = meta[:observation_count].to_i
-                  raw = meta[:entropy_history]
-                  if raw && !raw.empty?
-                    parsed = ::JSON.parse(raw)
-                    @entropy_history = parsed.map { |e| { entropy: e['entropy'].to_f, at: Time.parse(e['at']) } }
-                  end
+                  entries = parsed_history.is_a?(Hash) ? parsed_history['entries'] : parsed_history
+                  @entropy_history = entries.map { |e| { entropy: e['entropy'].to_f, at: Time.parse(e['at']) } } if entries.is_a?(Array)
                 end
 
                 true

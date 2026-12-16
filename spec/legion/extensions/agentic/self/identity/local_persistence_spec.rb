@@ -96,11 +96,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
           fp.current_entropy(vocabulary_patterns: 0.6)
           fp.save_to_local
 
-          meta = db[:identity_meta].first
-          parsed = JSON.parse(meta[:entropy_history])
-          expect(parsed.size).to eq(2)
-          expect(parsed.first).to have_key('entropy')
-          expect(parsed.first).to have_key('at')
+          db[:identity_meta].first
+          expect(parsed['format']).to eq(2)
+          expect(parsed['entries'].size).to eq(2)
+          expect(parsed['entries'].first).to have_key('entropy')
+          expect(parsed['entries'].first).to have_key('at')
         end
 
         it 'updates existing rows on second save (upsert)' do
@@ -155,6 +155,38 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
           expect(fp.entropy_history.size).to eq(2)
           expect(fp.entropy_history.first[:entropy]).to be_within(0.001).of(0.3)
           expect(fp.entropy_history.first[:at]).to be_a(Time)
+        end
+
+        it 'converts legacy variance scales once and marks saved statistics' do
+          db[:identity_fingerprint].insert(
+            dimension: 'communication_cadence',
+            mean: 0.5, variance: 0.3, observations: 1,
+            last_observed: Time.now.utc
+          )
+          db[:identity_meta].insert(observation_count: 1, entropy_history: JSON.generate([]))
+
+          fp = described_class.new
+          expect(fp.model[:communication_cadence][:variance]).to be_within(0.000001).of(0.09)
+          expect(fp.current_entropy(communication_cadence: 0.8)).to be_within(0.000001).of(1.0 / 3)
+
+          fp.observe(:communication_cadence, 0.8)
+          expect(fp.model[:communication_cadence][:variance]).to be_within(0.000001).of(0.0891)
+          fp.save_to_local
+
+          payload = JSON.parse(db[:identity_meta].first[:entropy_history])
+          expect(payload['format']).to eq(2)
+
+          reloaded = described_class.new
+          expect(reloaded.model[:communication_cadence][:variance])
+            .to be_within(0.000001).of(fp.model[:communication_cadence][:variance])
+        end
+
+        it 'rolls back fingerprint rows if the version marker cannot be saved' do
+          fp = described_class.new
+          allow(db[:identity_meta]).to receive(:insert).and_raise(StandardError, 'marker write failed')
+
+          expect(fp.save_to_local).to be false
+          expect(db[:identity_fingerprint].count).to eq(0)
         end
 
         it 'ignores DB rows for unknown dimensions' do
@@ -263,6 +295,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
         d = double('Sequel::Database')
         allow(d).to receive(:[]).with(:identity_fingerprint).and_return(fp_dataset)
         allow(d).to receive(:[]).with(:identity_meta).and_return(meta_dataset)
+        allow(d).to receive(:transaction) { |&block| block.call }
         d
       end
 

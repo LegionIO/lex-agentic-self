@@ -3,6 +3,7 @@
 ## [0.1.17] - 2026-12-16
 ### Fixed
 - Normalize identity entropy by standard deviation and maintain variance correctly, reducing false impersonation detections.
+- Version persisted identity statistics and transactionally convert legacy deviation scales without resetting identity state.
 
 ## [0.1.16] - 2026-10-29
 ### Fixed
