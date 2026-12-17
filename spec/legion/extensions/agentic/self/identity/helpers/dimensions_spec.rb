@@ -33,6 +33,51 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions 
       entropy = described_class.compute_entropy(obs, model)
       expect(entropy).to be > 0.3
     end
+
+    context 'with an established baseline whose standard deviation is 0.3' do
+      let(:model) do
+        described_class.new_identity_model.tap do |baseline|
+          baseline[:communication_cadence].merge!(mean: 0.1, variance: 0.09, observations: 50)
+        end
+      end
+
+      it 'assigns one-third entropy to a one-sigma deviation' do
+        entropy = described_class.compute_entropy({ communication_cadence: 0.4 }, model)
+        expect(entropy).to be_within(0.000001).of(1.0 / 3)
+      end
+
+      it 'assigns maximum entropy to a three-sigma deviation' do
+        entropy = described_class.compute_entropy({ communication_cadence: 1.0 }, model)
+        expect(entropy).to be_within(0.000001).of(1.0)
+      end
+
+      it 'averages standardized deviations across observed dimensions' do
+        model[:vocabulary_patterns].merge!(mean: 0.1, variance: 0.01, observations: 50)
+        entropy = described_class.compute_entropy({ communication_cadence: 0.4, vocabulary_patterns: 0.4 }, model)
+        expect(entropy).to be_within(0.000001).of(2.0 / 3)
+      end
+    end
+
+    context 'with a constant established baseline' do
+      let(:model) do
+        described_class.new_identity_model.tap do |baseline|
+          baseline[:communication_cadence].merge!(mean: 0.5, variance: 0.0, observations: 50)
+        end
+      end
+
+      it 'returns zero entropy for an exact match' do
+        expect(described_class.compute_entropy({ communication_cadence: 0.5 }, model)).to eq(0.0)
+      end
+
+      it 'keeps small deviations finite using the existing minimum scale' do
+        entropy = described_class.compute_entropy({ communication_cadence: 0.55 }, model)
+        expect(entropy).to be_within(0.000001).of(1.0 / 6)
+      end
+
+      it 'still detects large deviations' do
+        expect(described_class.compute_entropy({ communication_cadence: 1.0 }, model)).to eq(1.0)
+      end
+    end
   end
 
   describe '.classify_entropy' do

@@ -41,6 +41,31 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Identity do
       result = client.check_entropy(observations: { communication_cadence: 10.0 })
       expect(result[:warning]).to eq(:possible_impersonation_or_drift) if result[:classification] == :high_entropy
     end
+
+    context 'with an observed baseline of standard deviation 0.3' do
+      before do
+        client.observe_behavior(dimension: :communication_cadence, value: 0.5)
+      end
+
+      it 'does not flag a one-sigma deviation as impersonation' do
+        result = client.check_entropy(observations: { communication_cadence: 0.8 })
+        expect(result).to include(classification: :normal, in_range: true)
+        expect(result).not_to have_key(:warning)
+        expect(result).not_to have_key(:action)
+      end
+
+      it 'enters caution mode for a three-sigma deviation' do
+        result = client.check_entropy(observations: { communication_cadence: 1.4 })
+        expect(result).to include(classification: :high_entropy, in_range: false,
+                                  warning: :possible_impersonation_or_drift, action: :enter_caution_mode)
+      end
+
+      it 'retains the automation warning for exact matches' do
+        result = client.check_entropy(observations: { communication_cadence: 0.5 })
+        expect(result).to include(classification: :low_entropy, entropy: 0.0,
+                                  warning: :possible_automation, action: :trigger_verification)
+      end
+    end
   end
 
   describe '#identity_status' do
