@@ -13,12 +13,6 @@ module Legion
               # Starting values — neutral personality (0.5 = average on each trait)
               DEFAULT_TRAIT_VALUE = 0.5
 
-              # EMA alpha for trait updates — very slow (personality is stable)
-              TRAIT_ALPHA = 0.02
-
-              # Minimum observations before personality is considered "formed"
-              FORMATION_THRESHOLD = 100
-
               # Maximum trait history entries
               MAX_HISTORY = 200
 
@@ -51,44 +45,29 @@ module Legion
                 }
               }.freeze
 
-              # Signal extraction: maps tick_results keys to trait influences
-              # Each entry: [trait, direction, weight]
-              # direction: :positive means high signal increases trait, :negative means high signal decreases it
+              # Signal names, traits and directions define the interpretation of stored measurements.
               SIGNAL_MAP = {
-                curiosity_intensity:   [:openness, :positive, 0.3],
-                novel_domains:         [:openness, :positive, 0.4],
-                prediction_accuracy:   [:conscientiousness, :positive, 0.3],
-                habit_automatic_ratio: [:conscientiousness, :positive, 0.3],
-                error_rate:            [:conscientiousness, :negative, 0.4],
-                mesh_message_count:    [:extraversion, :positive, 0.4],
-                empathy_model_count:   [:extraversion, :positive, 0.3],
-                cooperation_ratio:     [:agreeableness, :positive, 0.4],
-                trust_extension_rate:  [:agreeableness, :positive, 0.3],
-                conflict_frequency:    [:agreeableness, :negative, 0.3],
-                emotional_volatility:  [:neuroticism, :positive, 0.4],
-                anxiety_frequency:     [:neuroticism, :positive, 0.3],
-                mood_stability:        [:neuroticism, :negative, 0.3]
+                curiosity_intensity:   %i[openness positive].freeze,
+                novel_domains:         %i[openness positive].freeze,
+                prediction_accuracy:   %i[conscientiousness positive].freeze,
+                habit_automatic_ratio: %i[conscientiousness positive].freeze,
+                error_rate:            %i[conscientiousness negative].freeze,
+                mesh_message_count:    %i[extraversion positive].freeze,
+                empathy_model_count:   %i[extraversion positive].freeze,
+                cooperation_ratio:     %i[agreeableness positive].freeze,
+                trust_extension_rate:  %i[agreeableness positive].freeze,
+                conflict_frequency:    %i[agreeableness negative].freeze,
+                emotional_volatility:  %i[neuroticism positive].freeze,
+                anxiety_frequency:     %i[neuroticism positive].freeze,
+                mood_stability:        %i[neuroticism negative].freeze
               }.freeze
 
-              # Partner-specific signal map: partner interaction patterns that slowly nudge OCEAN traits.
-              # Lower weight (0.2) than general signals — personality should drift very slowly from
-              # partner engagement alone.
-              # Each entry: [trait, direction, weight]
               PARTNER_SIGNAL_MAP = {
-                partner_engagement_frequency: [:extraversion, :positive, 0.2],
-                partner_direct_address_ratio: [:agreeableness, :positive, 0.2],
-                partner_content_diversity:    [:openness, :positive, 0.2],
-                partner_consistency:          [:conscientiousness, :positive, 0.2]
+                partner_engagement_frequency: %i[extraversion positive].freeze,
+                partner_direct_address_ratio: %i[agreeableness positive].freeze,
+                partner_content_diversity:    %i[openness positive].freeze,
+                partner_consistency:          %i[conscientiousness positive].freeze
               }.freeze
-
-              # Minimum signal value required to apply a partner nudge (0.0–1.0)
-              PARTNER_SIGNAL_THRESHOLD = 0.3
-
-              # Threshold for "high" trait descriptor
-              HIGH_THRESHOLD = 0.65
-
-              # Threshold for "low" trait descriptor
-              LOW_THRESHOLD = 0.35
             end
           end
         end

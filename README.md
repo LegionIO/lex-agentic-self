@@ -137,6 +137,8 @@ extensions:
       personality:
         signal_weights:
           curiosity_intensity: 0.2
+        partner_weights:
+          partner_engagement_frequency: 0.1
 ```
 
 | Section | Default behavior and limits |
@@ -148,6 +150,17 @@ extensions:
 | `personality` | `trait_alpha` 0.02 controls smoothing. `formation_threshold` defaults to 100 observations. `signal_weights` and `partner_weights` accept only known signal names. Partner measurements must exceed `partner_signal_threshold` 0.3. |
 | `reflection` | Monitor cutoffs and `health_weights` control local reflection and health. Keep at most 100 reflections and 20 measurements. `trend_samples` defaults to 5. |
 | `relationship_arc` | Use relative `health_weights`, up to 200 milestones and chapter thresholds of 3, 10 and 25 milestones. Each chapter still requires its original bond stage. |
+
+[Self’s settings file](lib/legion/extensions/agentic/self/settings.rb) defines the default
+weights. Signal names, trait directions and snapshot limits stay fixed. For each trait,
+Self computes a weighted average of the observed signals. It scales the smoothing step
+by their combined weight relative to the same signals at default weights. The step
+cannot exceed one. A zero weight skips that signal.
+
+For example, lowering `partner_engagement_frequency` from 0.2 to 0.1 halves the change
+in extraversion when it is the only signal for that trait. Earlier observations keep
+their recorded values. Reflection and relationship health use relative weights
+normalized by their sum.
 
 Counts and window sizes must be positive integers. Fractional weights must be
 finite and between zero and one, with at least one positive entry per group.

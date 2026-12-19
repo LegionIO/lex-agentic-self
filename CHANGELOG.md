@@ -12,6 +12,7 @@
 - Ask for clarification on uncertain inferred needs during imprint or after unexpected negative feedback. Skip rejected approaches and unanswered questions.
 
 ### Changed
+- Define personality, partner, reflection and relationship weights in the extension settings. Changing a single signal’s positive weight now scales its effect on future measurements while preserving default scores and saved observations.
 - Yield each scored outcome to an optional `method_competence` block so callers can cite the exact trials that contributed to the returned scores.
 - Read validated learning limits, evidence thresholds, score weights and tick scales from `extensions.agentic.self`. Existing defaults, scoped ownership checks and snapshot formats remain unchanged. Tighter retention limits apply on the next write.
 - Use Affect’s initiative drive helper for scoped clarification decisions.

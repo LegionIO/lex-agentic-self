@@ -11,6 +11,85 @@ RSpec.describe Legion::Extensions::Agentic::Self::Helpers::Policy do
     Legion::Settings.with_overlay({ extensions: { agentic: { self: values } } }, &)
   end
 
+  it 'provides independent default weight tables for each settings merge' do
+    defaults = Legion::Extensions::Agentic::Self.default_settings
+    expect(defaults[:reflection][:health_weights]).to eq(
+      prediction_calibration: 0.25, curiosity_effectiveness: 0.15, emotional_stability: 0.15,
+      trust_drift: 0.15, memory_health: 0.15, cognitive_load: 0.15
+    )
+    expect(defaults[:relationship_arc][:health_weights]).to eq(
+      attachment_strength: 0.4, reciprocity_balance: 0.3, communication_consistency: 0.3
+    )
+    expect(defaults[:relationship_arc][:health_weights].values.sum).to eq(1.0)
+    defaults[:personality][:signal_weights][:novel_domains] = 0.0
+    defaults[:personality][:partner_weights][:partner_consistency] = 0.0
+    defaults[:reflection][:health_weights][:trust_drift] = 0.0
+    defaults[:relationship_arc][:health_weights][:attachment_strength] = 0.0
+    expect(described_class.personality[:signal_weights][:novel_domains]).to eq(0.4)
+    expect(described_class.personality[:partner_weights][:partner_consistency]).to eq(0.2)
+    expect(described_class.reflection[:health_weights][:trust_drift]).to eq(0.15)
+    expect(described_class.relationship_arc[:health_weights][:attachment_strength]).to eq(0.4)
+  end
+
+  it 'preserves the default weighted mean and bounds a stronger update by the measurement' do
+    model = Legion::Extensions::Agentic::Self::Personality::Helpers::TraitModel.new
+    model.update(curiosity_intensity: 1.0, novel_domains: 0.0)
+    expect(model.trait(:openness)).to be_within(1e-9).of((0.5 * 0.98) + (0.02 * (0.3 / 0.7)))
+    with_settings(personality: { trait_alpha: 1.0, signal_weights: { curiosity_intensity: 1.0 } }) do
+      model.update(curiosity_intensity: 0.7)
+      expect(model.trait(:openness)).to eq(0.7)
+    end
+  end
+
+  it 'normalizes live positive health weights and leaves the stored category scores unchanged' do
+    store = Legion::Extensions::Agentic::Self::Reflection::Helpers::ReflectionStore.new
+    store.update_category_score(:prediction_calibration, 0.25)
+    saved = store.snapshot
+    arc = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcEngine.new(agent_id: 'reader')
+    measurements = { attachment_strength: 1.0, reciprocity_balance: 0.0, communication_consistency: 0.0 }
+    with_settings(reflection:       { health_weights: { prediction_calibration: 0.5 } },
+                  relationship_arc: { health_weights: { attachment_strength: 0.2 } }) do
+      expect(store.cognitive_health).to eq(0.7)
+      expect(arc.relationship_health(**measurements)).to be_within(1e-9).of(0.25)
+    end
+    expect(store.cognitive_health).to eq(0.813)
+    expect(arc.relationship_health(**measurements)).to eq(0.4)
+    expect(store.snapshot).to eq(saved)
+  end
+
+  it 'changes the strength of a lone signal while preserving direction, other traits and saved observations' do
+    original = Legion::Extensions::Agentic::Self::Personality::Helpers::TraitModel.new
+    original.update(error_rate: 1.0, curiosity_intensity: 1.0)
+    saved = original.snapshot
+    expect(saved[:traits]).to include(conscientiousness: 0.49, openness: 0.51)
+    with_settings(personality: { signal_weights: { error_rate: 0.2 } }) do
+      adjusted = Legion::Extensions::Agentic::Self::Personality::Helpers::TraitModel.new
+      adjusted.update(error_rate: 1.0, curiosity_intensity: 1.0)
+      expect(adjusted.trait(:conscientiousness)).to be_within(1e-9).of(0.495)
+      expect(adjusted.traits.except(:conscientiousness)).to eq(original.traits.except(:conscientiousness))
+      adjusted.restore(snapshot: saved)
+      expect(adjusted.snapshot).to eq(saved)
+      adjusted.update(error_rate: 1.0)
+      expect(adjusted.trait(:conscientiousness)).to be_within(1e-9).of(0.4851)
+      expect(adjusted.snapshot[:history].first).to eq(saved[:history].first)
+    end
+    expect(original.snapshot).to eq(saved)
+  end
+
+  it 'scales a positive partner weight independently from the other partner measurements' do
+    signals = { partner_engagement_frequency: 1.0, partner_direct_address_ratio: 1.0 }
+    baseline = Legion::Extensions::Agentic::Self::Personality::Helpers::TraitModel.new
+    baseline.apply_partner_signals(**signals)
+    expect(baseline.traits).to include(extraversion: 0.51, agreeableness: 0.51)
+    with_settings(personality: { partner_weights: { partner_engagement_frequency: 0.1 } }) do
+      adjusted = Legion::Extensions::Agentic::Self::Personality::Helpers::TraitModel.new
+      adjusted.apply_partner_signals(**signals)
+      expect(adjusted.trait(:extraversion)).to be_within(1e-9).of(0.505)
+      expect(adjusted.traits.except(:extraversion)).to eq(baseline.traits.except(:extraversion))
+      expect(adjusted.observation_count).to eq(0)
+    end
+  end
+
   it 'merges only the Self namespace, reads live changes and leaves caller settings untouched' do
     configured = {}
     extensions = { agentic: { self: configured, competence: { initial: 0.9 } }, self: { competence: { initial: 0.7 } } }

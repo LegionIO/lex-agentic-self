@@ -17,9 +17,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Cons
     end
   end
 
-  describe 'HEALTH_WEIGHTS' do
-    it 'sums to 1.0' do
-      expect(described_class::HEALTH_WEIGHTS.values.sum).to eq(1.0)
+  describe 'CHAPTER_THRESHOLDS' do
+    it 'preserves the required bond stages independently of milestone counts' do
+      expect(described_class::CHAPTER_THRESHOLDS).to eq(
+        developing: { stage: :forming }, established: { stage: :established }, deepening: { stage: :deep }
+      )
     end
   end
 

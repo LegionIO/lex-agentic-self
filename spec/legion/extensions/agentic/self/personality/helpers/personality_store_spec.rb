@@ -28,7 +28,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Personality::Helpers::Personal
     end
 
     it 'returns trait descriptions after formation' do
-      Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::FORMATION_THRESHOLD.times do
+      Legion::Extensions::Agentic::Self.default_settings[:personality][:formation_threshold].times do
         store.update(tick_results: {
                        working_memory_integration: { intensity: 0.9, wonder_count: 8 },
                        prediction_engine:          { accuracy: 0.95 }

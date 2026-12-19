@@ -14,18 +14,12 @@ module Legion
                 prediction_accuracy communication_shift absence_return
               ].freeze
 
-              HEALTH_WEIGHTS = {
-                attachment_strength:       0.4,
-                reciprocity_balance:       0.3,
-                communication_consistency: 0.3
-              }.freeze
-
               MAX_MILESTONES = 200
 
               CHAPTER_THRESHOLDS = {
-                developing:  { milestones: 3,  stage: :forming },
-                established: { milestones: 10, stage: :established },
-                deepening:   { milestones: 25, stage: :deep }
+                developing:  { stage: :forming }.freeze,
+                established: { stage: :established }.freeze,
+                deepening:   { stage: :deep }.freeze
               }.freeze
 
               TAG_PREFIX = %w[bond relationship_arc].freeze

@@ -8,32 +8,31 @@ RSpec.describe Legion::Extensions::Agentic::Self::Personality::Helpers::TraitMod
   describe 'PARTNER_SIGNAL_MAP constant' do
     it 'defines partner_engagement_frequency nudging extraversion positively' do
       entry = constants::PARTNER_SIGNAL_MAP[:partner_engagement_frequency]
-      expect(entry).to eq([:extraversion, :positive, 0.2])
+      expect(entry).to eq(%i[extraversion positive])
     end
 
     it 'defines partner_direct_address_ratio nudging agreeableness positively' do
       entry = constants::PARTNER_SIGNAL_MAP[:partner_direct_address_ratio]
-      expect(entry).to eq([:agreeableness, :positive, 0.2])
+      expect(entry).to eq(%i[agreeableness positive])
     end
 
     it 'defines partner_content_diversity nudging openness positively' do
       entry = constants::PARTNER_SIGNAL_MAP[:partner_content_diversity]
-      expect(entry).to eq([:openness, :positive, 0.2])
+      expect(entry).to eq(%i[openness positive])
     end
 
     it 'defines partner_consistency nudging conscientiousness positively' do
       entry = constants::PARTNER_SIGNAL_MAP[:partner_consistency]
-      expect(entry).to eq([:conscientiousness, :positive, 0.2])
+      expect(entry).to eq(%i[conscientiousness positive])
     end
 
-    it 'has all entries with weights of 0.2' do
-      constants::PARTNER_SIGNAL_MAP.each_value do |_trait, _direction, weight|
-        expect(weight).to eq(0.2)
-      end
+    it 'supplies one 0.2 default weight per supported partner signal' do
+      weights = Legion::Extensions::Agentic::Self.default_settings[:personality][:partner_weights]
+      expect(weights).to eq(constants::PARTNER_SIGNAL_MAP.transform_values { 0.2 })
     end
 
     it 'references only valid OCEAN traits' do
-      constants::PARTNER_SIGNAL_MAP.each_value do |trait, _direction, _weight|
+      constants::PARTNER_SIGNAL_MAP.each_value do |trait, _direction|
         expect(constants::TRAITS).to include(trait)
       end
     end

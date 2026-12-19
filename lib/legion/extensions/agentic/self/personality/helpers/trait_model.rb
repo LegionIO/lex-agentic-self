@@ -22,7 +22,10 @@ module Legion
 
               def update(**signals)
                 policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
-                observations = extract_observations(signals, policy)
+                observations = extract_observations(
+                  signals, mapping: Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::SIGNAL_MAP,
+                  weights: policy[:signal_weights], defaults: Legion::Extensions::Agentic::Self.default_settings[:personality][:signal_weights]
+                )
                 return if observations.empty?
 
                 apply_observations(observations, policy[:trait_alpha])
@@ -37,7 +40,11 @@ module Legion
 
               def apply_partner_signals(**signals)
                 policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
-                observations = extract_partner_observations(signals, policy)
+                observations = extract_observations(
+                  signals, mapping: Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::PARTNER_SIGNAL_MAP,
+                  weights: policy[:partner_weights], defaults: Legion::Extensions::Agentic::Self.default_settings[:personality][:partner_weights],
+                  threshold: policy[:partner_signal_threshold]
+                )
                 return if observations.empty?
 
                 apply_observations(observations, policy[:trait_alpha])
@@ -155,36 +162,19 @@ module Legion
                 end
               end
 
-              def extract_partner_observations(signals, policy)
+              def extract_observations(signals, mapping:, weights:, defaults:, threshold: nil)
                 observations = Hash.new { |h, k| h[k] = [] }
 
-                Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::PARTNER_SIGNAL_MAP.each do |signal_key, (trait, direction)|
-                  weight = policy[:partner_weights][signal_key]
+                mapping.each do |signal_key, (trait, direction)|
+                  weight = weights.fetch(signal_key)
                   next if weight.zero?
 
                   value = signals[signal_key]
                   next unless value.is_a?(Numeric)
-                  next if value <= policy[:partner_signal_threshold]
+                  next if threshold && value <= threshold
 
                   effective = direction == :positive ? value : 1.0 - value
-                  observations[trait] << { value: effective, weight: weight }
-                end
-
-                observations
-              end
-
-              def extract_observations(signals, policy)
-                observations = Hash.new { |h, k| h[k] = [] }
-
-                Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::SIGNAL_MAP.each do |signal_key, (trait, direction)|
-                  weight = policy[:signal_weights][signal_key]
-                  next if weight.zero?
-
-                  value = signals[signal_key]
-                  next unless value.is_a?(Numeric)
-
-                  effective = direction == :positive ? value : 1.0 - value
-                  observations[trait] << { value: effective, weight: weight }
+                  observations[trait] << { value: effective, weight: weight, baseline: defaults.fetch(signal_key) }
                 end
 
                 observations
@@ -196,8 +186,13 @@ module Legion
                   total_weight = obs_list.sum { |o| o[:weight] }
                   next if total_weight.zero?
 
-                  target = (weighted_sum / total_weight).clamp(0.0, 1.0)
-                  @traits[trait] = ema(@traits[trait], target, alpha)
+                  # A weighted mean alone cancels a lone signal's weight.
+                  # Scale the step relative to these same signals at their
+                  # default weights and never move beyond the observed target.
+                  baseline = obs_list.sum { |observation| observation[:baseline] }
+                  step = [alpha * total_weight.fdiv(baseline), 1.0].min
+                  target = weighted_sum.fdiv(total_weight).clamp(0.0, 1.0)
+                  @traits[trait] = ema(@traits[trait], target, step)
                 end
               end
 
