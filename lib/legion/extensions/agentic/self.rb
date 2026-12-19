@@ -1,23 +1,24 @@
 # frozen_string_literal: true
 
-require_relative 'self/version'
-require_relative 'self/fingerprint'
-require_relative 'self/narrative_arc'
-require_relative 'self/anchor'
-require_relative 'self/architecture'
-require_relative 'self/narrative_identity'
-require_relative 'self/narrative_self'
-require_relative 'self/metacognition'
-require_relative 'self/metacognitive_monitoring'
-require_relative 'self/self_model'
-require_relative 'self/self_talk'
-require_relative 'self/identity'
-require_relative 'self/personality'
-require_relative 'self/agency'
-require_relative 'self/reflection'
-require_relative 'self/anosognosia'
-require_relative 'self/default_mode_network'
-require_relative 'self/relationship_arc'
+require 'legion/extensions/agentic/self/version'
+require 'legion/extensions/agentic/self/fingerprint'
+require 'legion/extensions/agentic/self/narrative_arc'
+require 'legion/extensions/agentic/self/anchor'
+require 'legion/extensions/agentic/self/architecture'
+require 'legion/extensions/agentic/self/narrative_identity'
+require 'legion/extensions/agentic/self/narrative_self'
+require 'legion/extensions/agentic/self/metacognition'
+require 'legion/extensions/agentic/self/metacognitive_monitoring'
+require 'legion/extensions/agentic/self/self_model'
+require 'legion/extensions/agentic/self/self_talk'
+require 'legion/extensions/agentic/self/identity'
+require 'legion/extensions/agentic/self/personality'
+require 'legion/extensions/agentic/self/agency'
+require 'legion/extensions/agentic/self/reflection'
+require 'legion/extensions/agentic/self/anosognosia'
+require 'legion/extensions/agentic/self/default_mode_network'
+require 'legion/extensions/agentic/self/relationship_arc'
+require 'legion/extensions/agentic/self/session'
 
 module Legion
   module Extensions
@@ -25,57 +26,54 @@ module Legion
       module Self
         extend Legion::Extensions::Core if Legion::Extensions.const_defined? :Core, false
 
-        def self.remote_invocable?
+        def self.transport_required? = false
+        def self.skills_required? = false
+        def self.remote_invocable? = false
+        def self.mcp_tools? = false
+        def self.mcp_tools_deferred? = false
+        def self.sticky_tools? = false
+
+        extend Legion::Logging::Helper
+
+        # The old memory bridge has no owner arguments. Keep its standalone
+        # clients separate so it can never enumerate or overwrite a private session.
+        @standalone_lock = Mutex.new
+        @personality = Legion::Extensions::Agentic::Self::Personality::Client.new
+        @reflection = Legion::Extensions::Agentic::Self::Reflection::Client.new
+
+        def self.personality_snapshot(**)
+          @standalone_lock.synchronize { @personality.personality_profile.merge(@personality.personality_store.model.snapshot) }
+        end
+
+        def self.reflection_snapshot(**)
+          @standalone_lock.synchronize { @reflection.reflection_store.snapshot[:entries].reverse }
+        end
+
+        def self.restore_personality(data:, **)
+          return false unless data.is_a?(Hash) && !data.empty?
+
+          @standalone_lock.synchronize { @personality.personality_store.model.restore(snapshot: data) }
+          true
+        rescue Legion::Extensions::Agentic::Self::InvalidSnapshot => e
+          error = Legion::Extensions::Agentic::Self::InvalidSnapshot.new('Invalid standalone personality snapshot')
+          frames = e.backtrace_locations || caller_locations(0, 8)
+          error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+          handle_exception(error, level: :warn, operation: :restore_personality)
           false
         end
 
-        def self.mcp_tools?
+        def self.restore_reflections(data:, **)
+          return false unless data.is_a?(Array)
+
+          state = { entries: data.reverse, total_generated: data.size, category_scores: {}, metric_history: [] }
+          @standalone_lock.synchronize { @reflection.reflection_store.restore(snapshot: state) }
+          true
+        rescue Legion::Extensions::Agentic::Self::InvalidSnapshot => e
+          error = Legion::Extensions::Agentic::Self::InvalidSnapshot.new('Invalid standalone reflections snapshot')
+          frames = e.backtrace_locations || caller_locations(0, 8)
+          error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+          handle_exception(error, level: :warn, operation: :restore_reflections)
           false
-        end
-
-        def self.mcp_tools_deferred?
-          false
-        end
-
-        def self.transport_required?
-          false
-        end
-
-        def self.log
-          Legion::Logging
-        end
-
-        def self.personality_snapshot
-          client = Personality::Client.new
-          client.personality_profile
-        rescue StandardError => e
-          log.warn "[self] personality_snapshot failed: #{e.message}"
-          {}
-        end
-
-        def self.reflection_snapshot
-          client = Reflection::Client.new
-          result = client.recent_reflections(limit: 100)
-          result.is_a?(Hash) ? (result[:reflections] || []) : []
-        rescue StandardError => e
-          log.warn "[self] reflection_snapshot failed: #{e.message}"
-          []
-        end
-
-        def self.restore_personality(data)
-          return unless data.is_a?(Hash) && !data.empty?
-
-          log.info "[self] restore_personality: #{data.keys.join(', ')}"
-        rescue StandardError => e
-          log.error "[self] restore_personality failed: #{e.message}"
-        end
-
-        def self.restore_reflections(data)
-          return unless data.is_a?(Array) && !data.empty?
-
-          log.info "[self] restore_reflections: #{data.size} entries"
-        rescue StandardError => e
-          log.error "[self] restore_reflections failed: #{e.message}"
         end
       end
     end

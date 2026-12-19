@@ -205,7 +205,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       before { allow(fake_chat).to receive(:ask).and_raise(StandardError, 'LLM timeout') }
 
       it 'returns nil and logs a warning' do
-        expect(Legion::Logging).to receive(:warn).with(/enhance_reflection failed/)
+        logger = double('log')
+        allow(described_class).to receive(:log).and_return(logger)
+        expect(logger).to receive(:warn).with(/enhance_reflection failed/)
         result = described_class.enhance_reflection(
           monitors_data: monitors_data,
           health_scores: health_scores
@@ -262,7 +264,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       before { allow(fake_chat).to receive(:ask).and_raise(StandardError, 'model error') }
 
       it 'returns nil and logs a warning' do
-        expect(Legion::Logging).to receive(:warn).with(/reflect_on_dream failed/)
+        logger = double('log')
+        allow(described_class).to receive(:log).and_return(logger)
+        expect(logger).to receive(:warn).with(/reflect_on_dream failed/)
         result = described_class.reflect_on_dream(dream_results: dream_results)
         expect(result).to be_nil
       end

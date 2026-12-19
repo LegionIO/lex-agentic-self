@@ -90,10 +90,56 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcE
   describe '#to_apollo_entries' do
     before { engine.add_milestone(type: :first_interaction, description: 'Hello', significance: 0.8) }
 
-    it 'returns entries with arc state' do
+    it 'retains standalone tags without a GAIA host' do
+      hide_const('Legion::Gaia')
       entries = engine.to_apollo_entries
       expect(entries).to be_an(Array)
       expect(entries.first[:tags]).to include('bond', 'relationship_arc', 'partner-1')
+      expect(entries.first).to include(access_scope: 'private', source_channel: 'gaia')
+    end
+
+    it 'does not expose or query names with a pre-0.12 positional partner lookup' do
+      registry = Module.new
+      registry.define_singleton_method(:partner?) { |identity| identity == 'partner-1' }
+      stub_const('Legion::Gaia::BondRegistry', registry)
+      expect(Legion::Gaia::BondRegistry.method(:partner?).parameters).to eq([%i[req identity]])
+      store = double('private store')
+      expect(store).not_to receive(:query)
+      expect(engine.to_apollo_entries).to be_empty
+      expect(engine.from_apollo(store: store)).to be(false)
+    end
+
+    it 'does not export if the host is starting or the subject is blocked' do
+      stub_const('Legion::Gaia', Module.new)
+      expect(engine.to_apollo_entries).to be_empty
+      stub_const('Legion::Gaia::BondRegistry', Module.new do
+        def self.blocked?(identity:, **)
+          identity == 'partner-1'
+        end
+
+        def self.partner?(identity:, **)
+          identity == 'partner-1'
+        end
+      end)
+      expect(engine.to_apollo_entries).to be_empty
+    end
+
+    it 'uses the same private partner digest for storage and restoration on a keyword host' do
+      stub_const('Legion::Gaia::BondRegistry', Module.new do
+        def self.partner?(identity:, **)
+          identity == 'partner-1'
+        end
+      end)
+      entry = engine.to_apollo_entries.first
+      expect(entry).to include(access_scope: 'private', source_channel: 'gaia', identity_principal_id: nil)
+      expect(entry[:tags]).to include('bond', 'relationship_arc', 'partner', a_string_matching(/\Asubject:[0-9a-f]{56}\z/))
+      expect(entry[:tags]).not_to include('partner-1')
+      store = double('private store')
+      expect(store).to receive(:query).with(text: 'relationship_arc', tags: entry[:tags])
+                                      .and_return({ success: true, results: [entry] })
+      restored = described_class.new(agent_id: 'partner-1')
+      expect(restored.from_apollo(store: store)).to be(true)
+      expect(restored.milestones.map(&:id)).to eq(engine.milestones.map(&:id))
     end
   end
 
@@ -103,7 +149,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcE
     it 'restores state from Apollo' do
       engine.add_milestone(type: :first_interaction, description: 'Hello', significance: 0.8)
       engine.instance_variable_set(:@current_chapter, :developing)
-      content = engine.send(:serialize, engine.send(:arc_state_hash))
+      content = engine.to_apollo_entries.first[:content]
 
       new_engine = described_class.new(agent_id: 'partner-1')
       allow(mock_store).to receive(:query)
@@ -146,7 +192,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcE
     it 'includes milestones_today for milestones added today' do
       engine.add_milestone(type: :first_interaction, description: 'today', significance: 0.9)
       entries = engine.to_apollo_entries
-      parsed = JSON.parse(entries.first[:content], symbolize_names: true)
+      parsed = Legion::JSON.load(entries.first[:content])
       expect(parsed).to have_key(:milestones_today)
       expect(parsed[:milestones_today].size).to eq(1)
     end
@@ -158,7 +204,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcE
       )
       engine.instance_variable_get(:@milestones) << ms
       entries = engine.to_apollo_entries
-      parsed = JSON.parse(entries.first[:content], symbolize_names: true)
+      parsed = Legion::JSON.load(entries.first[:content])
       expect(parsed[:milestones_today]).to eq([])
     end
   end

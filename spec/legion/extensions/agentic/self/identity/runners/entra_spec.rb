@@ -363,7 +363,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
         stub_const('Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets', vault_mod)
 
         warned = false
-        allow(Legion::Logging).to receive(:warn) do |msg|
+        logger = double('log')
+        allow(client).to receive(:log).and_return(logger)
+        allow(logger).to receive(:warn) do |msg|
           warned = true if msg.include?('graph_api_rotation_not_implemented') ||
                            msg.include?('Graph API rotation is not yet implemented')
         end

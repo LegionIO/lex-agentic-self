@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/tick_metrics'
+
 module Legion
   module Extensions
     module Agentic
@@ -9,15 +11,19 @@ module Legion
             class PersonalityStore
               attr_reader :model
 
-              def initialize
-                @model = TraitModel.new
+              def initialize(identity: nil, **)
+                @identity = identity
+                @model = Legion::Extensions::Agentic::Self::Personality::Helpers::TraitModel.new
               end
 
-              def update(tick_results)
-                signals = extract_signals(tick_results)
-                @model.update(signals)
+              def update(tick_results:, **)
+                return false unless tick_results.is_a?(Hash)
+
+                metrics = Legion::Extensions::Agentic::Self::TickMetrics.extract(tick_results: tick_results)
+                updated = @model.update(**extract_signals(metrics))
                 partner_signals = extract_partner_signals(tick_results)
-                @model.apply_partner_signals(partner_signals) unless partner_signals.empty?
+                partner_updated = @model.apply_partner_signals(**partner_signals) unless partner_signals.empty?
+                !updated.nil? || !partner_updated.nil?
               end
 
               def full_description
@@ -57,26 +63,39 @@ module Legion
 
               def partner_records(tick_results)
                 social = tick_results[:social] || tick_results[:social_cognition] || {}
-                return [] unless social.is_a?(Hash)
+                return [] unless Legion::Extensions::Agentic::Self::TickMetrics.usable?(phase: social)
 
                 reputation = social[:reputation_updates] || social[:partners] || {}
-                return [] unless reputation.is_a?(Hash) && reputation.any?
+                case reputation
+                when Array
+                  reputation.select { |row| partner_record?(row) }
+                when Hash
+                  reputation.filter_map { |key, row| row if partner_record?(row, key: key) }
+                else
+                  []
+                end
+              end
 
-                reputation.values.grep(Hash)
+              def partner_record?(row, key: nil)
+                return false unless row.is_a?(Hash)
+                return true unless @identity
+                return false if key && key.to_s != @identity
+
+                (row[:agent_id] || key).to_s == @identity
               end
 
               def partner_engagement_frequency(counts)
-                (counts.count { |p| p[:message_count].to_i.positive? } / counts.size.to_f).clamp(0.0, 1.0)
+                messages = counts.filter_map { |row| row[:message_count] }.grep(Integer).reject(&:negative?)
+                messages.count(&:positive?) / messages.size.to_f unless messages.empty?
               end
 
               def avg_partner_field(counts, key)
-                vals = counts.filter_map { |p| p[key] }.grep(Numeric)
-                vals.any? ? (vals.sum / vals.size.to_f).clamp(0.0, 1.0) : nil
+                vals = counts.filter_map { |row| row[key] }.select { |v| Legion::Extensions::Agentic::Self::SnapshotFields.unit?(value: v) }
+                vals.sum / vals.size.to_f if vals.any?
               end
 
               def avg_partner_diversity(counts)
-                vals = counts.filter_map { |p| p[:topic_diversity] || p[:content_diversity] }.grep(Numeric)
-                vals.any? ? (vals.sum / vals.size.to_f).clamp(0.0, 1.0) : nil
+                avg_partner_field(counts, :topic_diversity) || avg_partner_field(counts, :content_diversity)
               end
 
               def extract_signals(tick_results)
@@ -97,12 +116,14 @@ module Legion
               end
 
               def extract_curiosity(tick_results)
-                tick_results.dig(:working_memory_integration, :intensity) ||
+                tick_results.dig(:working_memory_integration, :curiosity_intensity) ||
+                  tick_results.dig(:working_memory_integration, :intensity) ||
                   tick_results.dig(:curiosity, :intensity)
               end
 
               def extract_novelty(tick_results)
-                count = tick_results.dig(:working_memory_integration, :wonder_count) ||
+                count = tick_results.dig(:working_memory_integration, :active_count) ||
+                        tick_results.dig(:working_memory_integration, :wonder_count) ||
                         tick_results.dig(:curiosity, :wonder_count)
                 return nil unless count.is_a?(Numeric)
 
@@ -153,7 +174,7 @@ module Legion
               end
 
               def extract_mood_stability(tick_results)
-                tick_results.dig(:mood, :stability)
+                tick_results.dig(:mood, :stability) || tick_results.dig(:emotional_evaluation, :stability)
               end
             end
           end

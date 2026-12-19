@@ -24,7 +24,7 @@ module Legion
                   significance: @significance, created_at: @created_at.iso8601 }
               end
 
-              def self.from_h(hash)
+              def self.from_h(hash:, **)
                 new(
                   id:           hash[:id],
                   type:         hash[:type],

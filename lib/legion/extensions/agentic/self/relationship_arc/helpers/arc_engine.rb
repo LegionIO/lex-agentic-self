@@ -1,5 +1,12 @@
 # frozen_string_literal: true
 
+require 'digest/sha2'
+require 'time'
+require 'legion/json'
+require 'legion/logging'
+require 'legion/extensions/agentic/self/relationship_arc/helpers/constants'
+require 'legion/extensions/agentic/self/relationship_arc/helpers/milestone'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +14,8 @@ module Legion
         module RelationshipArc
           module Helpers
             class ArcEngine
+              include Legion::Logging::Helper
+
               attr_reader :agent_id, :current_chapter, :milestones
 
               BOND_STAGE_ORDER = %i[initial forming established deep].freeze
@@ -53,24 +62,36 @@ module Legion
                 self
               end
 
-              def to_apollo_entries
-                tags = Constants::TAG_PREFIX.dup + [@agent_id]
-                tags << 'partner' if partner?(@agent_id)
-                [{ content: serialize(arc_state_hash), tags: tags }]
+              def to_apollo_entries(**)
+                tags = snapshot_tags
+                return [] unless tags
+
+                [{ content: Legion::JSON.dump(arc_state_hash), tags: tags, source_channel: 'gaia',
+                   access_scope: 'private', identity_principal_id: nil }]
               end
 
-              def from_apollo(store:)
-                result = store.query(text: 'relationship_arc', tags: Constants::TAG_PREFIX + [@agent_id])
+              def from_apollo(store:, **)
+                tags = snapshot_tags
+                return false unless tags
+
+                result = store.query(text: 'relationship_arc', tags: tags)
                 return false unless result[:success] && result[:results]&.any?
 
-                parsed = deserialize(result[:results].first[:content])
-                return false unless parsed
+                parsed = Legion::JSON.load(result[:results].first[:content])
+                return false unless parsed.is_a?(Hash) && parsed[:agent_id].to_s == @agent_id.to_s
 
+                rows = parsed.fetch(:milestones, [])
+                return false unless rows.is_a?(Array) && rows.size <= Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::MAX_MILESTONES
+
+                milestones = rows.map { |row| Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Milestone.from_h(hash: row) }
                 @current_chapter = parsed[:current_chapter]&.to_sym || :formative
-                @milestones = (parsed[:milestones] || []).map { |mh| Milestone.from_h(mh.transform_keys(&:to_sym)) }
+                @milestones = milestones
                 true
-              rescue StandardError => e
-                warn "[arc_engine] from_apollo error: #{e.message}"
+              rescue Legion::JSON::ParseError, IOError, SystemCallError => e
+                error = IOError.new('Unable to restore relationship state')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :restore_relationship_arc, source_class: e.class.name)
                 false
               end
 
@@ -112,18 +133,27 @@ module Legion
                 :formative
               end
 
-              def partner?(agent_id)
-                defined?(Legion::Gaia::BondRegistry) && Legion::Gaia::BondRegistry.partner?(agent_id)
-              end
+              def snapshot_tags
+                prefix = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::TAG_PREFIX
+                identity = @agent_id.to_s
+                return prefix + [identity] unless defined?(Legion::Gaia)
 
-              def serialize(hash)
-                defined?(Legion::JSON) ? Legion::JSON.dump(hash) : ::JSON.dump(hash)
-              end
+                # GAIA is optional. Remove the capability gate once the minimum
+                # supported host is 0.12.0. Earlier lookups accept a positional
+                # identity and silently misread a keyword as a Hash.
+                return unless defined?(Legion::Gaia::BondRegistry.partner?)
+                return unless Legion::Gaia::BondRegistry.method(:partner?).parameters.include?(%i[keyreq identity])
+                return if defined?(Legion::Gaia::BondRegistry.blocked?) && Legion::Gaia::BondRegistry.blocked?(identity: identity)
 
-              def deserialize(content)
-                parsed = defined?(Legion::JSON) ? Legion::JSON.parse(content) : ::JSON.parse(content, symbolize_names: true)
-                parsed.is_a?(Hash) ? parsed.transform_keys(&:to_sym) : nil
-              rescue StandardError => _e
+                case Legion::Gaia::BondRegistry.partner?(identity: identity)
+                when true then prefix + ["subject:#{Digest::SHA256.hexdigest(identity)[0, 56]}", 'partner']
+                when false then prefix + [identity]
+                end
+              rescue IOError, SystemCallError => e
+                error = IOError.new('Partner lookup failed')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :relationship_arc_partner, source_class: e.class.name)
                 nil
               end
             end

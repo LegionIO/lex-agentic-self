@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
 module Legion
   module Extensions
     module Agentic
@@ -26,11 +27,14 @@ module Legion
 
               REFLECTION_CATEGORIES = CATEGORY_LABEL_MAP.keys.freeze
 
+              extend Legion::Logging::Helper
+
               module_function
 
               def available?
                 defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[self] available? rescued: #{e.class}: #{e.message}")
                 false
               end
 
@@ -38,7 +42,8 @@ module Legion
                 !!(defined?(Legion::LLM::Pipeline::GaiaCaller) &&
                    Legion::LLM.respond_to?(:pipeline_enabled?) &&
                    Legion::LLM.pipeline_enabled?)
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[self] pipeline_available? rescued: #{e.class}: #{e.message}")
                 false
               end
 
@@ -56,7 +61,7 @@ module Legion
                   response&.content
                 end
               rescue StandardError => e
-                Legion::Logging.warn("[reflection:llm] enhance failed: #{e.message}")
+                log.warn("[reflection:llm] enhance failed: #{e.message}")
                 nil
               end
 
@@ -65,7 +70,7 @@ module Legion
                 response = llm_ask(prompt)
                 parse_enhance_reflection_response(response)
               rescue StandardError => e
-                Legion::Logging.warn "[reflection:llm] enhance_reflection failed: #{e.message}"
+                log.warn "[reflection:llm] enhance_reflection failed: #{e.message}"
                 nil
               end
 
@@ -74,7 +79,7 @@ module Legion
                 response = llm_ask(prompt)
                 parse_reflect_on_dream_response(response)
               rescue StandardError => e
-                Legion::Logging.warn "[reflection:llm] reflect_on_dream failed: #{e.message}"
+                log.warn "[reflection:llm] reflect_on_dream failed: #{e.message}"
                 nil
               end
 

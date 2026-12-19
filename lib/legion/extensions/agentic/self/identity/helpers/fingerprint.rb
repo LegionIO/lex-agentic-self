@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
-require 'json'
+require 'legion/logging'
+require 'legion/data/helper'
+require 'legion/data/local'
+require 'legion/extensions/agentic/self/identity/helpers/dimensions'
+require 'legion/json'
+require 'legion/extensions/agentic/self/snapshot_fields'
+require 'sequel'
 require 'time'
 
 module Legion
@@ -10,47 +16,52 @@ module Legion
         module Identity
           module Helpers
             class Fingerprint
-              PERSISTENCE_FORMAT = 2
+              include Legion::Logging::Helper
+              include Legion::Data::Helper
 
-              include Legion::Data::Helper if defined?(Legion::Data::Helper)
+              PERSISTENCE_FORMAT = 2
 
               attr_reader :model, :observation_count, :entropy_history
 
-              def initialize
-                @model = Dimensions.new_identity_model
+              def initialize(local_persistence: true, seed_from_observation: false, **)
+                @model = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions.new_identity_model
                 @observation_count = 0
                 @entropy_history = []
+                @local_persistence = local_persistence
+                @seed_from_observation = seed_from_observation
                 @local_previously_available = false
-                load_from_local
+                load_from_local if @local_persistence
               end
 
-              def observe(dimension, value)
-                return unless Dimensions::IDENTITY_DIMENSIONS.include?(dimension)
+              def observe(dimension:, value:, **)
+                return unless Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.include?(dimension)
 
                 dim = @model[dimension]
                 dim[:observations] += 1
                 @observation_count += 1
 
-                alpha = Dimensions::OBSERVATION_ALPHA
-                old_mean = dim[:mean]
+                alpha = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::OBSERVATION_ALPHA
+                # A scoped profile starts with measured behavior. Standalone
+                # fingerprints retain their historical neutral prior.
+                old_mean = @seed_from_observation && dim[:observations] == 1 ? value : dim[:mean]
                 dim[:mean] = (alpha * value) + ((1.0 - alpha) * old_mean)
                 dim[:variance] = ((1.0 - alpha) * dim[:variance]) +
                                  (alpha * (value - old_mean) * (value - dim[:mean]))
                 dim[:last_observed] = Time.now.utc
               end
 
-              def observe_all(observations)
-                observations.each { |dim, value| observe(dim, value) }
+              def observe_all(observations:, **)
+                observations.each { |dim, value| observe(dimension: dim, value: value) }
               end
 
-              def current_entropy(observations = {})
-                entropy = Dimensions.compute_entropy(observations, @model)
+              def current_entropy(observations: {}, **)
+                entropy = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions.compute_entropy(observations: observations, model: @model)
                 @entropy_history << { entropy: entropy, at: Time.now.utc }
                 @entropy_history.shift while @entropy_history.size > 200
                 entropy
               end
 
-              def entropy_trend(window: 10)
+              def entropy_trend(window: 10, **)
                 recent = @entropy_history.last(window)
                 return :stable if recent.size < 2
 
@@ -68,7 +79,7 @@ module Legion
                 end
               end
 
-              def maturity
+              def maturity(**)
                 if @observation_count < 10
                   :nascent
                 elsif @observation_count < 100
@@ -80,19 +91,51 @@ module Legion
                 end
               end
 
-              def to_h
+              def to_h(**)
                 {
-                  model:                @model,
+                  model:                @model.transform_values(&:dup),
                   observation_count:    @observation_count,
                   maturity:             maturity,
                   entropy_history_size: @entropy_history.size
                 }
               end
 
-              def save_to_local
+              def snapshot(**)
+                model = @model.transform_values do |row|
+                  row.merge(last_observed: row[:last_observed]&.iso8601(9))
+                end
+                { format: PERSISTENCE_FORMAT, model: model, entropy_history: history_entries }
+              end
+
+              def restore(snapshot:, **)
+                Legion::Extensions::Agentic::Self::SnapshotFields.object(value: snapshot)
+                model = Legion::Extensions::Agentic::Self::SnapshotFields.object(value: snapshot[:model])
+                format = snapshot.fetch(:format, 1)
+                raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'unsupported fingerprint format' unless [1, PERSISTENCE_FORMAT].include?(format)
+
+                dimensions = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.to_h do |name|
+                  row = Legion::Extensions::Agentic::Self::SnapshotFields.object(value: model[name])
+                  variance = Legion::Extensions::Agentic::Self::SnapshotFields.unit(value: row[:variance])
+                  observed = row[:last_observed]
+                  [name, { mean:          Legion::Extensions::Agentic::Self::SnapshotFields.unit(value: row[:mean]),
+                           variance:      format == 1 ? variance**2 : variance,
+                           observations:  Legion::Extensions::Agentic::Self::SnapshotFields.count(value: row[:observations]),
+                           last_observed: observed.nil? ? nil : Legion::Extensions::Agentic::Self::SnapshotFields.timestamp(value: observed) }]
+                end
+                history = Legion::Extensions::Agentic::Self::SnapshotFields.list(value: snapshot[:entropy_history], limit: 200).map do |row|
+                  Legion::Extensions::Agentic::Self::SnapshotFields.object(value: row)
+                  { entropy: Legion::Extensions::Agentic::Self::SnapshotFields.unit(value: row[:entropy]),
+                    at:      Legion::Extensions::Agentic::Self::SnapshotFields.timestamp(value: row[:at]) }
+                end
+                @model = dimensions
+                @observation_count = dimensions.values.sum { |row| row[:observations] }
+                @entropy_history = history
+              end
+
+              def save_to_local(**)
                 unless local_available?
                   if @local_previously_available
-                    Legion::Logging.warn 'lex-identity: local persistence unavailable after being available'
+                    log.warn 'lex-identity: local persistence unavailable after being available'
                     return false
                   end
 
@@ -100,89 +143,89 @@ module Legion
                 end
 
                 db = local_data_connection
-
-                db.transaction do
-                  @model.each do |dimension, data|
-                    existing = db[:identity_fingerprint].where(dimension: dimension.to_s).first
-                    row = {
-                      dimension:     dimension.to_s,
-                      mean:          data[:mean],
-                      variance:      data[:variance],
-                      observations:  data[:observations],
-                      last_observed: data[:last_observed]
-                    }
-                    if existing
-                      db[:identity_fingerprint].where(dimension: dimension.to_s).update(row)
-                    else
-                      db[:identity_fingerprint].insert(row)
-                    end
+                db.transaction(savepoint: true) do
+                  @model.each do |dimension, values|
+                    db[:identity_fingerprint].insert_conflict(target: :dimension, update: values)
+                                             .insert(values.merge(dimension: dimension.to_s))
                   end
-
-                  history_payload = {
-                    format:  PERSISTENCE_FORMAT,
-                    entries: @entropy_history.map { |e| { entropy: e[:entropy], at: e[:at].iso8601 } }
-                  }
-                  history_json = ::JSON.generate(history_payload)
-                  meta = db[:identity_meta].first
-                  if meta
-                    db[:identity_meta].where(id: meta[:id]).update(
-                      observation_count: @observation_count,
-                      entropy_history:   history_json
-                    )
-                  else
-                    db[:identity_meta].insert(
-                      observation_count: @observation_count,
-                      entropy_history:   history_json
-                    )
-                  end
+                  save_metadata(db)
                 end
-
                 true
-              rescue StandardError => e
-                Legion::Logging.warn "lex-identity: save_to_local failed: #{e.message}"
+              rescue Sequel::Error => e
+                error = Sequel::Error.new('fingerprint write failed')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :identity_fingerprint_save, source_class: e.class.name)
                 false
               end
 
-              def load_from_local
+              def load_from_local(**)
                 return unless local_available?
 
                 db = local_data_connection
-                db.transaction do
-                  meta = db[:identity_meta].first
-                  raw = meta && meta[:entropy_history]
-                  parsed_history = raw && !raw.empty? ? ::JSON.parse(raw) : []
-                  versioned_statistics = parsed_history.is_a?(Hash) &&
-                                         parsed_history['format'].to_i == PERSISTENCE_FORMAT
-
-                  db[:identity_fingerprint].each do |row|
-                    dim = row[:dimension].to_sym
-                    next unless @model.key?(dim)
-
-                    variance = row[:variance].to_f
-                    variance **= 2 unless versioned_statistics
-                    @model[dim][:mean]          = row[:mean].to_f
-                    @model[dim][:variance]      = variance
-                    @model[dim][:observations]  = row[:observations].to_i
-                    @model[dim][:last_observed] = row[:last_observed]
-                  end
-
-                  if meta
-                    @observation_count = meta[:observation_count].to_i
-                    entries = parsed_history.is_a?(Hash) ? parsed_history['entries'] : parsed_history
-                    @entropy_history = entries.map { |e| { entropy: e['entropy'].to_f, at: Time.parse(e['at']) } } if entries.is_a?(Array)
-                  end
+                # Read one consistent pair, then decode outside the adapter's error translation.
+                names = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.map(&:to_s)
+                meta, rows = db.transaction do
+                  [db[:identity_meta].first, db[:identity_fingerprint].where(dimension: names).all]
                 end
-
+                state, count = local_state(meta: meta, rows: rows)
+                restore(snapshot: state)
+                @observation_count = count unless count.nil?
                 true
-              rescue StandardError => e
-                Legion::Logging.warn "lex-identity: load_from_local failed: #{e.message}"
+              rescue Sequel::Error => e
+                error = Sequel::Error.new('fingerprint read failed')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :identity_fingerprint_load, source_class: e.class.name)
+                false
+              rescue Legion::JSON::ParseError, Legion::Extensions::Agentic::Self::InvalidSnapshot => e
+                # Parser exceptions can embed the original private metadata.
+                error = e.class.new('Invalid local fingerprint data')
+                frames = e.backtrace_locations || caller_locations(0, 8)
+                error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :identity_fingerprint_decode)
                 false
               end
 
               private
 
+              def save_metadata(db)
+                history = Legion::JSON.dump({ format: PERSISTENCE_FORMAT, entries: history_entries })
+                values = { observation_count: @observation_count, entropy_history: history }
+                metadata = db[:identity_meta]
+                id = metadata.get(:id)
+                id ? metadata.where(id: id).update(values) : metadata.insert(values)
+              end
+
+              def history_entries
+                @entropy_history.map { |row| row.merge(at: row[:at].iso8601(9)) }
+              end
+
+              def local_state(meta:, rows:)
+                count = Legion::Extensions::Agentic::Self::SnapshotFields.count(value: meta[:observation_count]) if meta
+                raw = meta && meta[:entropy_history]
+                history = raw.nil? || raw.empty? ? [] : Legion::JSON.load(raw)
+                legacy = history.is_a?(Array)
+                unless legacy || (history.is_a?(Hash) && history[:format] == PERSISTENCE_FORMAT)
+                  raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'unsupported local fingerprint format'
+                end
+
+                model = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions.new_identity_model
+                rows.each do |row|
+                  dimension = model.keys.find { |key| key.to_s == row[:dimension] }
+                  next unless dimension
+
+                  variance = Legion::Extensions::Agentic::Self::SnapshotFields.unit(value: row[:variance])
+                  model[dimension] = row.slice(:mean, :observations, :last_observed)
+                                        .merge(variance: legacy ? variance**2 : variance)
+                end
+                [{ format: PERSISTENCE_FORMAT, model: model, entropy_history: legacy ? history : history[:entries] }, count]
+              end
+
               def local_available?
-                available = defined?(Legion::Data::Local) && respond_to?(:local_data_connected?) && local_data_connected?
+                return false unless @local_persistence
+
+                available = local_data_connected?
                 @local_previously_available = true if available
                 available
               end

@@ -7,7 +7,7 @@ module Legion
         module SelfModel
           module Helpers
             class Capability
-              include Constants
+              include Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants
 
               attr_reader :id, :name, :domain, :competence, :attempts, :successes, :state, :calibration_error
 
@@ -22,19 +22,24 @@ module Legion
                 @state             = compute_state
               end
 
-              def record_attempt(predicted_success:, actual_success:)
+              def record_attempt(predicted_success:, actual_success:, **)
+                prediction = prediction_probability(predicted_success)
+                raise ArgumentError, 'expected a boolean outcome' unless [true, false].include?(actual_success)
+
                 @attempts += 1
                 @successes += 1 if actual_success
 
-                prediction = predicted_success ? 1.0 : 0.0
-                outcome    = actual_success    ? 1.0 : 0.0
-
+                outcome = actual_success ? 1.0 : 0.0
                 error = prediction - outcome
-                @calibration_error += CALIBRATION_ALPHA * (error - @calibration_error)
+                alpha = Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::CALIBRATION_ALPHA
+                @calibration_error += alpha * (error - @calibration_error)
 
-                @competence += CALIBRATION_ALPHA * (outcome - @competence)
-                @competence  = @competence.clamp(COMPETENCE_FLOOR, COMPETENCE_CEILING)
-                @state       = compute_state
+                @competence += alpha * (outcome - @competence)
+                @competence = @competence.clamp(
+                  Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::COMPETENCE_FLOOR,
+                  Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::COMPETENCE_CEILING
+                )
+                @state = compute_state
               end
 
               def competence_label
@@ -72,6 +77,14 @@ module Legion
               end
 
               private
+
+              def prediction_probability(value)
+                return 1.0 if value == true
+                return 0.0 if value == false
+                return value.to_f if (value.is_a?(Integer) || (value.is_a?(Float) && value.finite?)) && value.between?(0, 1)
+
+                raise ArgumentError, 'expected a boolean prediction or probability in [0, 1]'
+              end
 
               def compute_state
                 if @competence < 0.2

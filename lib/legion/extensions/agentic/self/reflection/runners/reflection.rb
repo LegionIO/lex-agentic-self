@@ -10,19 +10,20 @@ module Legion
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
-              def reflect(tick_results: {}, **)
-                @metric_history ||= []
-                @metric_history << tick_results
-                @metric_history = @metric_history.last(Helpers::Constants::METRIC_WINDOW_SIZE)
+              def reflect(tick_results: {}, enhance: true, **)
+                reflection_store.record_metrics(tick_results: tick_results)
 
-                new_reflections = Helpers::Monitors.run_all(tick_results, @metric_history)
+                new_reflections = Legion::Extensions::Agentic::Self::Reflection::Helpers::Monitors.run_all(
+                  tick_results: tick_results, metric_history: reflection_store.metric_history
+                )
                 new_reflections.each { |r| reflection_store.store(r) }
 
                 update_category_scores(tick_results)
 
-                if Helpers::LlmEnhancer.available? && new_reflections.any?
-                  health_scores = Helpers::Constants::CATEGORIES.to_h { |c| [c, reflection_store.category_score(c)] }
-                  llm_result = Helpers::LlmEnhancer.enhance_reflection(
+                if enhance && Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.available? && new_reflections.any?
+                  categories = Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::CATEGORIES
+                  health_scores = categories.to_h { |c| [c, reflection_store.category_score(category: c)] }
+                  llm_result = Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.enhance_reflection(
                     monitors_data: new_reflections,
                     health_scores: health_scores
                   )
@@ -70,7 +71,9 @@ module Legion
                 log.debug "[reflection] cognitive health: #{health}"
                 {
                   health:            health,
-                  category_scores:   Helpers::Constants::CATEGORIES.to_h { |c| [c, reflection_store.category_score(c)] },
+                  category_scores:   Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::CATEGORIES.to_h do |category|
+                    [category, reflection_store.category_score(category: category)]
+                  end,
                   unacted_count:     reflection_store.unacted.size,
                   critical_count:    reflection_store.by_severity(:critical).size,
                   significant_count: reflection_store.by_severity(:significant).size
@@ -133,13 +136,13 @@ module Legion
 
               def format_reflection(reflection)
                 {
-                  reflection_id:  reflection[:reflection_id],
+                  reflection_id:  reflection[:reflection_id].dup,
                   category:       reflection[:category],
-                  observation:    reflection[:observation],
+                  observation:    reflection[:observation].dup,
                   severity:       reflection[:severity],
                   recommendation: reflection[:recommendation],
                   acted_on:       reflection[:acted_on],
-                  created_at:     reflection[:created_at]
+                  created_at:     reflection[:created_at].dup
                 }
               end
 

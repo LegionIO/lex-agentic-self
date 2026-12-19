@@ -125,7 +125,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
         allow(llm_double).to receive(:chat).and_raise(StandardError, 'timeout')
         stub_const('Legion::LLM', llm_double)
 
-        expect(Legion::Logging).to receive(:warn).with(/self_talk:llm.*generate_turn failed/)
+        logger = double('log')
+        allow(described_class).to receive(:log).and_return(logger)
+        expect(logger).to receive(:warn).with(/self_talk:llm.*generate_turn failed/)
         result = described_class.generate_turn(voice_type: :critic, topic: 'test', prior_turns: [])
         expect(result).to be_nil
       end
@@ -197,7 +199,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
         allow(llm_double).to receive(:chat).and_raise(StandardError, 'network error')
         stub_const('Legion::LLM', llm_double)
 
-        expect(Legion::Logging).to receive(:warn).with(/self_talk:llm.*summarize_dialogue failed/)
+        logger = double('log')
+        allow(described_class).to receive(:log).and_return(logger)
+        expect(logger).to receive(:warn).with(/self_talk:llm.*summarize_dialogue failed/)
         result = described_class.summarize_dialogue(topic: 'test', turns: [])
         expect(result).to be_nil
       end
