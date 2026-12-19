@@ -5,7 +5,7 @@ require 'legion/json'
 require 'legion/extensions/agentic/self/version'
 require 'legion/extensions/agentic/self/self_model'
 require 'legion/extensions/agentic/self/snapshot_fields'
-require 'legion/extensions/agentic/affect/initiative_drive'
+require 'legion/extensions/agentic/affect/helpers/initiative_drive'
 require 'legion/extensions/agentic/learning/outcome_listener/helpers/initiative_attempts'
 require 'legion/extensions/coldstart/helpers/imprint'
 require 'legion/extensions/synapse/helpers/confidence'
@@ -143,7 +143,7 @@ module Legion
               trial[:benefit]&.merge(kind: 'benefit', source: 'human') if trial[:focus] == need[:focus]
             end
             reports.sort_by! { |report| report[:order] }
-            drive = Legion::Extensions::Agentic::Affect.initiative_drive(
+            drive = Legion::Extensions::Agentic::Affect::Helpers::InitiativeDrive.call(
               reports: reports, uncertainty: uncertainty, inferred: need[:source] == 'inferred'
             )
             drive.merge(outcome_ids: reports.map { |report| report[:id] })

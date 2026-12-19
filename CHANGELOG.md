@@ -10,6 +10,7 @@
 - Ask for clarification on uncertain inferred needs during imprint or after unexpected negative feedback. Skip rejected approaches and unanswered questions.
 
 ### Changed
+- Use Affect’s initiative drive helper for scoped clarification decisions.
 - Replay initiative receipts through Learning’s stateless helper. Each decision uses only the supplied agent, partner and project.
 - Use private relationship snapshots and matching digest tags for partners. Skip reads and writes if an optional GAIA host cannot identify the subject through its 0.12.0 lookup.
 - Restore standalone snapshots with the `data:` keyword. Invalid private session snapshots raise
