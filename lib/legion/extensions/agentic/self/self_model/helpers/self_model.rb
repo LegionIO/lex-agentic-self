@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
+
 module Legion
   module Extensions
     module Agentic
@@ -17,19 +19,23 @@ module Legion
               def self.method_competence(outcomes:, **)
                 return {} unless outcomes.is_a?(Array)
 
+                limits = Legion::Extensions::Agentic::Self::Helpers::Policy.competence
                 model = new
                 methods = {}
-                outcomes.last(Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_HISTORY).each do |row|
+                outcomes.last(limits[:max_history]).each do |row|
                   next unless row.is_a?(Hash) && VALID_OUTCOMES.include?(row[:success])
 
                   label = row[:method]
                   next unless label.is_a?(String) && label.ascii_only? && METHOD_LABEL.match?(label)
 
-                  capability = methods[label] || model.add_capability(name: label)
+                  next if methods.size >= limits[:max_methods] && !methods.key?(label)
+
+                  capability = methods[label] || model.add_capability(name: label, competence: limits[:initial])
                   next unless capability
 
                   methods[label] = capability
                   model.record_outcome(capability_id: capability.id, predicted: capability.competence, actual: row[:success])
+                  yield row if block_given?
                 end
                 methods.transform_values { |capability| capability.to_h.slice(:competence, :attempts, :successes) }
               end
@@ -45,12 +51,12 @@ module Legion
                 @dom_counter       = 0
               end
 
-              def add_capability(name:, domain: :general, competence: DEFAULT_COMPETENCE)
+              def add_capability(name:, domain: :general, competence: Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:initial])
                 return nil if @capabilities.size >= MAX_CAPABILITIES
 
                 @cap_counter += 1
                 cap_id = :"cap_#{@cap_counter}"
-                cap = Capability.new(id: cap_id, name: name, domain: domain, competence: competence)
+                cap = Legion::Extensions::Agentic::Self::SelfModel::Helpers::Capability.new(id: cap_id, name: name, domain: domain, competence: competence)
                 @capabilities[cap_id] = cap
                 cap
               end
@@ -136,7 +142,7 @@ module Legion
                 cap = @capabilities.values.find { |c| c.name == capability_name }
                 return false unless cap
 
-                cap.competence >= 0.5
+                cap.competence >= Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:competent_at]
               end
 
               def knows_about?(domain_name)
@@ -147,7 +153,7 @@ module Legion
               end
 
               def overall_confidence
-                return DEFAULT_COMPETENCE if @capabilities.empty?
+                return Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:initial] if @capabilities.empty?
 
                 total = @capabilities.values.sum(&:competence)
                 total / @capabilities.size.to_f

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
 require 'legion/extensions/agentic/self/tick_metrics'
 
 module Legion
@@ -19,9 +20,10 @@ module Legion
               def update(tick_results:, **)
                 return false unless tick_results.is_a?(Hash)
 
+                scales = Legion::Extensions::Agentic::Self::Helpers::Policy.tick_metrics
                 metrics = Legion::Extensions::Agentic::Self::TickMetrics.extract(tick_results: tick_results)
-                updated = @model.update(**extract_signals(metrics))
-                partner_signals = extract_partner_signals(tick_results)
+                updated = @model.update(**extract_signals(metrics, scales))
+                partner_signals = extract_partner_signals(tick_results, scales)
                 partner_updated = @model.apply_partner_signals(**partner_signals) unless partner_signals.empty?
                 !updated.nil? || !partner_updated.nil?
               end
@@ -49,12 +51,12 @@ module Legion
 
               private
 
-              def extract_partner_signals(tick_results)
+              def extract_partner_signals(tick_results, scales)
                 counts = partner_records(tick_results)
                 return {} if counts.empty?
 
                 {
-                  partner_engagement_frequency: partner_engagement_frequency(counts),
+                  partner_engagement_frequency: partner_engagement_frequency(counts, scales[:partner_message_minimum]),
                   partner_direct_address_ratio: avg_partner_field(counts, :direct_address_ratio),
                   partner_content_diversity:    avg_partner_diversity(counts),
                   partner_consistency:          avg_partner_field(counts, :consistency)
@@ -84,9 +86,9 @@ module Legion
                 (row[:agent_id] || key).to_s == @identity
               end
 
-              def partner_engagement_frequency(counts)
+              def partner_engagement_frequency(counts, minimum)
                 messages = counts.filter_map { |row| row[:message_count] }.grep(Integer).reject(&:negative?)
-                messages.count(&:positive?) / messages.size.to_f unless messages.empty?
+                messages.count { |count| count >= minimum } / messages.size.to_f unless messages.empty?
               end
 
               def avg_partner_field(counts, key)
@@ -98,17 +100,17 @@ module Legion
                 avg_partner_field(counts, :topic_diversity) || avg_partner_field(counts, :content_diversity)
               end
 
-              def extract_signals(tick_results)
+              def extract_signals(tick_results, scales)
                 signals = {}
 
                 signals[:curiosity_intensity] = extract_curiosity(tick_results)
-                signals[:novel_domains] = extract_novelty(tick_results)
+                signals[:novel_domains] = extract_novelty(tick_results, scales[:novelty_scale])
                 signals[:prediction_accuracy] = extract_prediction(tick_results)
                 signals[:error_rate] = extract_error_rate(tick_results)
-                signals[:mesh_message_count] = extract_mesh(tick_results)
-                signals[:empathy_model_count] = extract_empathy(tick_results)
+                signals[:mesh_message_count] = extract_mesh(tick_results, scales[:mesh_scale])
+                signals[:empathy_model_count] = extract_empathy(tick_results, scales[:empathy_scale])
                 signals[:cooperation_ratio] = extract_cooperation(tick_results)
-                signals[:conflict_frequency] = extract_conflict(tick_results)
+                signals[:conflict_frequency] = extract_conflict(tick_results, scales[:conflict_scale])
                 signals[:emotional_volatility] = extract_volatility(tick_results)
                 signals[:mood_stability] = extract_mood_stability(tick_results)
 
@@ -121,13 +123,13 @@ module Legion
                   tick_results.dig(:curiosity, :intensity)
               end
 
-              def extract_novelty(tick_results)
+              def extract_novelty(tick_results, scale)
                 count = tick_results.dig(:working_memory_integration, :active_count) ||
                         tick_results.dig(:working_memory_integration, :wonder_count) ||
                         tick_results.dig(:curiosity, :wonder_count)
                 return nil unless count.is_a?(Numeric)
 
-                (count / 10.0).clamp(0.0, 1.0)
+                count.fdiv(scale).clamp(0.0, 1.0)
               end
 
               def extract_prediction(tick_results)
@@ -142,30 +144,30 @@ module Legion
                 1.0 - accuracy
               end
 
-              def extract_mesh(tick_results)
+              def extract_mesh(tick_results, scale)
                 count = tick_results.dig(:mesh_interface, :message_count) ||
                         tick_results.dig(:mesh, :message_count)
                 return nil unless count.is_a?(Numeric)
 
-                (count / 20.0).clamp(0.0, 1.0)
+                count.fdiv(scale).clamp(0.0, 1.0)
               end
 
-              def extract_empathy(tick_results)
+              def extract_empathy(tick_results, scale)
                 count = tick_results.dig(:empathy, :model_count)
                 return nil unless count.is_a?(Numeric)
 
-                (count / 10.0).clamp(0.0, 1.0)
+                count.fdiv(scale).clamp(0.0, 1.0)
               end
 
               def extract_cooperation(tick_results)
                 tick_results.dig(:empathy, :cooperation_ratio)
               end
 
-              def extract_conflict(tick_results)
+              def extract_conflict(tick_results, scale)
                 count = tick_results.dig(:conflict, :active_count)
                 return nil unless count.is_a?(Numeric)
 
-                (count / 5.0).clamp(0.0, 1.0)
+                count.fdiv(scale).clamp(0.0, 1.0)
               end
 
               def extract_volatility(tick_results)

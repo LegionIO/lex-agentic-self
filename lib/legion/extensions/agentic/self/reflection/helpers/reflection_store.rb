@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
 require 'legion/extensions/agentic/self/snapshot_fields'
 
 module Legion
@@ -20,8 +21,9 @@ module Legion
 
               # Only these two measurements are consumed by the trend monitors.
               def record_metrics(tick_results:, **)
+                limit = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:metric_window_size]
                 @metric_history << trend_metrics(tick_results)
-                @metric_history.shift if @metric_history.size > Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::METRIC_WINDOW_SIZE
+                @metric_history.shift(@metric_history.size - limit) if @metric_history.size > limit
               end
 
               def snapshot(**)
@@ -61,7 +63,8 @@ module Legion
               end
 
               def store(reflection)
-                prune_oldest if @reflections.size >= Constants::MAX_REFLECTIONS
+                limit = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:max_reflections]
+                (@reflections.size + 1 - limit).times { prune_oldest }
                 @reflections[reflection[:reflection_id]] = reflection
                 @total_generated += 1
                 reflection
@@ -118,11 +121,12 @@ module Legion
               end
 
               def cognitive_health
-                total_weight = Constants::HEALTH_WEIGHTS.values.sum
-                weighted_sum = Constants::HEALTH_WEIGHTS.sum do |cat, weight|
+                weights = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:health_weights]
+                total_weight = weights.values.sum
+                weighted_sum = weights.sum do |cat, weight|
                   @category_scores[cat] * weight
                 end
-                (weighted_sum / total_weight).round(3)
+                weighted_sum.fdiv(total_weight).round(3)
               end
 
               def category_score(category:, **)

@@ -196,6 +196,37 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
     expect(choose[:approach]).to eq('draft')
   end
 
+  it 'applies stricter live admission rules without discarding a correction or relaxing scope' do
+    limits = { max_needs: 1, max_options: 2, max_history: 2, max_support: 3, min_explicit_support: 2, min_inferred_support: 3 }
+    supported = need.merge(evidence_ids: [digest(key: 'one'), digest(key: 'two')], options: %w[draft checklist])
+    Legion::Settings.with_overlay(extensions: { agentic: { self: { initiative: limits } } }) do
+      expect(choose(needs: [supported])).to include(status: :chosen)
+      expect(choose(needs: [supported, supported])).to include(reason: :invalid_input)
+      expect(choose(needs: [supported], history: rated(trial: attempt(approach: 'draft'), success: false))).to include(reason: :invalid_input)
+      expect(choose(needs: [supported.merge(options: need[:options])])).to include(status: :abstained)
+      expect(choose(needs: [supported.merge(evidence_ids: need[:evidence_ids])], min_explicit_support: 1)).to include(status: :abstained)
+      expect(choose(needs: [supported.merge(source: 'inferred', explicit: false)])).to include(status: :abstained)
+      expect(choose(needs: [supported.merge(scope: digest(key: 'other'))])).to include(status: :abstained)
+    end
+    expect(choose).to include(status: :chosen)
+  end
+
+  it 'can disable clarification weighting while preserving rejections and verified skill estimates' do
+    inquiry = need.merge(source: 'inferred', explicit: false, evidence_ids: [digest(key: 'a'), digest(key: 'b')],
+                         clarifying_options: ['question'], options: %w[draft question])
+    early = { observations_count: 1, active: true, multiplier: 3.0 }
+    config = { initiative: { clarification_weight: 0.0 }, competence: { calibration_alpha: 0.5 } }
+    Legion::Settings.with_overlay(extensions: { agentic: { self: config } }) do
+      result = choose(needs: [inquiry], imprint: early)
+      expect(result).to include(approach: 'draft', reason: :supported_need)
+      expect(result[:scores].last[:clarification_bonus]).to eq(0.0)
+      feedback = choose(needs: [inquiry], history: rated(trial: attempt(approach: 'draft'), success: false))
+      expect(feedback[:approach]).to eq('question')
+      expect(feedback[:scores].first).to include(declined: true, score: 0.0, technical: include(competence: 0.75))
+    end
+    expect(choose(needs: [inquiry], imprint: early)[:approach]).to eq('question')
+  end
+
   it 'rejects unbounded work rather than silently discarding corrections' do
     expect(choose(needs: [need] * 33)).to include(status: :abstained, reason: :invalid_input)
     expect(choose(history: [attempt(approach: 'draft')] * 129)).to include(status: :abstained, reason: :invalid_input)

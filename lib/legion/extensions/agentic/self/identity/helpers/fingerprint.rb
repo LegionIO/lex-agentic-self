@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
 require 'legion/logging'
 require 'legion/data/helper'
 require 'legion/data/local'
@@ -20,6 +21,7 @@ module Legion
               include Legion::Data::Helper
 
               PERSISTENCE_FORMAT = 2
+              SNAPSHOT_HISTORY_LIMIT = 200
 
               attr_reader :model, :observation_count, :entropy_history
 
@@ -36,11 +38,11 @@ module Legion
               def observe(dimension:, value:, **)
                 return unless Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.include?(dimension)
 
+                alpha = Legion::Extensions::Agentic::Self::Helpers::Policy.identity[:observation_alpha]
                 dim = @model[dimension]
                 dim[:observations] += 1
                 @observation_count += 1
 
-                alpha = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::OBSERVATION_ALPHA
                 # A scoped profile starts with measured behavior. Standalone
                 # fingerprints retain their historical neutral prior.
                 old_mean = @seed_from_observation && dim[:observations] == 1 ? value : dim[:mean]
@@ -56,12 +58,13 @@ module Legion
 
               def current_entropy(observations: {}, **)
                 entropy = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions.compute_entropy(observations: observations, model: @model)
+                limit = Legion::Extensions::Agentic::Self::Helpers::Policy.identity[:max_history]
                 @entropy_history << { entropy: entropy, at: Time.now.utc }
-                @entropy_history.shift while @entropy_history.size > 200
+                @entropy_history.shift(@entropy_history.size - limit) if @entropy_history.size > limit
                 entropy
               end
 
-              def entropy_trend(window: 10, **)
+              def entropy_trend(window: Legion::Extensions::Agentic::Self::Helpers::Policy.identity[:trend_window], **)
                 recent = @entropy_history.last(window)
                 return :stable if recent.size < 2
 
@@ -70,9 +73,10 @@ module Legion
                 second_half = values[(values.size / 2)..]
 
                 diff = (second_half.sum / second_half.size) - (first_half.sum / first_half.size)
-                if diff > 0.1
+                delta = Legion::Extensions::Agentic::Self::Helpers::Policy.identity[:trend_delta]
+                if diff > delta
                   :rising
-                elsif diff < -0.1
+                elsif diff < -delta
                   :falling
                 else
                   :stable
@@ -80,11 +84,12 @@ module Legion
               end
 
               def maturity(**)
-                if @observation_count < 10
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.identity
+                if @observation_count < policy[:developing_at]
                   :nascent
-                elsif @observation_count < 100
+                elsif @observation_count < policy[:established_at]
                   :developing
-                elsif @observation_count < 1000
+                elsif @observation_count < policy[:mature_at]
                   :established
                 else
                   :mature
@@ -122,7 +127,7 @@ module Legion
                            observations:  Legion::Extensions::Agentic::Self::SnapshotFields.count(value: row[:observations]),
                            last_observed: observed.nil? ? nil : Legion::Extensions::Agentic::Self::SnapshotFields.timestamp(value: observed) }]
                 end
-                history = Legion::Extensions::Agentic::Self::SnapshotFields.list(value: snapshot[:entropy_history], limit: 200).map do |row|
+                history = Legion::Extensions::Agentic::Self::SnapshotFields.list(value: snapshot[:entropy_history], limit: SNAPSHOT_HISTORY_LIMIT).map do |row|
                   Legion::Extensions::Agentic::Self::SnapshotFields.object(value: row)
                   { entropy: Legion::Extensions::Agentic::Self::SnapshotFields.unit(value: row[:entropy]),
                     at:      Legion::Extensions::Agentic::Self::SnapshotFields.timestamp(value: row[:at]) }

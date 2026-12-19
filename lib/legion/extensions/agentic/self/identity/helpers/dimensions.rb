@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
+
 module Legion
   module Extensions
     module Agentic
@@ -17,14 +19,6 @@ module Legion
                 temporal_patterns
               ].freeze
 
-              # Entropy thresholds (from tick-loop-spec Phase 4)
-              HIGH_ENTROPY_THRESHOLD = 0.70
-              LOW_ENTROPY_THRESHOLD  = 0.20
-              OPTIMAL_ENTROPY_RANGE  = (0.20..0.70)
-
-              # EMA alpha for dimension updates
-              OBSERVATION_ALPHA = 0.1
-
               module_function
 
               def new_identity_model(**)
@@ -36,6 +30,7 @@ module Legion
               def compute_entropy(observations:, model:, **)
                 return 0.5 if observations.empty?
 
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.identity
                 divergences = IDENTITY_DIMENSIONS.filter_map do |dim|
                   obs = observations[dim]
                   next unless obs
@@ -44,20 +39,21 @@ module Legion
                   next 0.0 unless baseline && baseline[:observations].positive?
 
                   # Standardize by sigma, retaining a minimum scale for constant baselines.
-                  sigma = [Math.sqrt(baseline[:variance].to_f), 0.1].max
+                  sigma = [Math.sqrt(baseline[:variance].to_f), policy[:minimum_sigma]].max
                   (obs - baseline[:mean]).abs / sigma
                 end
 
                 return 0.5 if divergences.empty?
 
                 raw = divergences.sum / divergences.size
-                clamp(raw / 3.0) # normalize: divergence of 3.0 stddevs = entropy 1.0
+                clamp(raw / policy[:deviation_scale])
               end
 
               def classify_entropy(entropy:, **)
-                if entropy > HIGH_ENTROPY_THRESHOLD
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.identity
+                if entropy > policy[:high_entropy]
                   :high_entropy
-                elsif entropy < LOW_ENTROPY_THRESHOLD
+                elsif entropy < policy[:low_entropy]
                   :low_entropy
                 else
                   :normal

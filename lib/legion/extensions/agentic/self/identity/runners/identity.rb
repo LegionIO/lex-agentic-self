@@ -47,7 +47,7 @@ module Legion
                   entropy:        entropy,
                   classification: classification,
                   trend:          trend,
-                  in_range:       Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::OPTIMAL_ENTROPY_RANGE.cover?(entropy)
+                  in_range:       entropy.finite? && classification == :normal
                 }
 
                 case classification

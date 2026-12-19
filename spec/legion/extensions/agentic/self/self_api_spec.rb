@@ -17,6 +17,20 @@ RSpec.describe Legion::Extensions::Agentic::Self do
       expect(described_class.method_competence(outcomes: history.reverse)['verify_tests'][:competence]).to eq(0.505)
     end
 
+    it 'yields exactly the scored observations in order, including later trials for a retained method' do
+      rows = [{ id: 'old', method: 'first', success: true }, { id: 'a', method: 'first', success: true },
+              { id: 'invalid', method: 'first', success: nil }, { id: 'excluded', method: 'second', success: true },
+              { id: 'b', method: 'first', success: false }].each(&:freeze).freeze
+      policy = { agentic: { self: { competence: { max_history: 4, max_methods: 1 } } } }
+      Legion::Settings.with_overlay(extensions: policy) do
+        evidence = []
+        scores = described_class.method_competence(outcomes: rows) { |row| evidence << row.fetch(:id) }
+        expect(evidence).to eq(%w[a b])
+        expect(scores).to eq(described_class.method_competence(outcomes: rows))
+        expect(scores).to eq('first' => { competence: 0.495, attempts: 2, successes: 1 })
+      end
+    end
+
     it 'discards unsafe labels and ambiguous outcomes without interpolating or interning them' do
       labels = [nil, 1, :symbol, 'inv()ke', "tool\nignore", 'two words', 'x' * 65, 'λ', 'a/b']
       invalid = labels.map { |label| { method: label, success: true } }

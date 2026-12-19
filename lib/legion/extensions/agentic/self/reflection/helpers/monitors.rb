@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
+
 module Legion
   module Extensions
     module Agentic
@@ -27,7 +29,7 @@ module Legion
                 reflections = []
                 confidence = prediction[:confidence]
 
-                if confidence.is_a?(Numeric) && confidence < Constants::PREDICTION_ACCURACY_LOW
+                if confidence.is_a?(Numeric) && confidence < Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:prediction_confidence_low]
                   reflections << ReflectionFactory.new_reflection(
                     category:       :prediction_calibration,
                     observation:    "Prediction confidence is low at #{(confidence * 100).round}%",
@@ -49,7 +51,8 @@ module Legion
 
                 resolution_rate = curiosity[:resolution_rate] if curiosity.key?(:resolution_rate)
                 if resolution_rate.is_a?(Numeric)
-                  if resolution_rate < Constants::CURIOSITY_RESOLUTION_LOW
+                  policy = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection
+                  if resolution_rate < policy[:curiosity_resolution_low]
                     reflections << ReflectionFactory.new_reflection(
                       category:       :curiosity_effectiveness,
                       observation:    "Curiosity resolution rate is low at #{(resolution_rate * 100).round}%",
@@ -57,7 +60,7 @@ module Legion
                       metrics:        { resolution_rate: resolution_rate },
                       recommendation: :decrease_curiosity
                     )
-                  elsif resolution_rate > Constants::CURIOSITY_RESOLUTION_HIGH
+                  elsif resolution_rate > policy[:curiosity_resolution_high]
                     reflections << ReflectionFactory.new_reflection(
                       category:       :curiosity_effectiveness,
                       observation:    "Curiosity resolution rate is excellent at #{(resolution_rate * 100).round}%",
@@ -79,7 +82,8 @@ module Legion
                 stability = emotion[:stability] || emotion.dig(:momentum, :stability)
 
                 if stability.is_a?(Numeric)
-                  if stability < Constants::EMOTION_INSTABILITY_THRESHOLD
+                  policy = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection
+                  if stability < policy[:emotion_instability]
                     reflections << ReflectionFactory.new_reflection(
                       category:       :emotional_stability,
                       observation:    "Emotional state is unstable (stability: #{stability.round(2)})",
@@ -87,7 +91,7 @@ module Legion
                       metrics:        { stability: stability },
                       recommendation: :stabilize_emotion
                     )
-                  elsif stability > (1.0 - Constants::EMOTION_FLATNESS_THRESHOLD)
+                  elsif stability > (1.0 - policy[:emotion_flatness])
                     reflections << ReflectionFactory.new_reflection(
                       category:       :emotional_stability,
                       observation:    'Emotional state is unusually flat — possible disengagement',
@@ -106,13 +110,15 @@ module Legion
                 return [] unless trust.is_a?(Hash) && trust[:trust_score].is_a?(Numeric)
 
                 trust_scores = history.filter_map { |h| h.dig(:action_selection, :trust_score) }
-                return [] if trust_scores.size < 3
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection
+                return [] if trust_scores.size < policy[:min_trust_samples]
 
-                recent_avg = trust_scores.last(5).sum / trust_scores.last(5).size.to_f
-                older_avg = trust_scores.first(5).sum / trust_scores.first(5).size.to_f
+                window = [policy[:trend_samples], trust_scores.size].min
+                recent_avg = trust_scores.last(window).sum.fdiv(window)
+                older_avg = trust_scores.first(window).sum.fdiv(window)
                 drop = older_avg - recent_avg
 
-                return [] unless drop > Constants::TRUST_DROP_THRESHOLD
+                return [] unless drop > policy[:trust_drop]
 
                 [ReflectionFactory.new_reflection(
                   category:       :trust_drift,
@@ -131,7 +137,7 @@ module Legion
                 total = memory[:total] || 1
                 ratio = pruned.to_f / [total, 1].max
 
-                return [] unless ratio > Constants::MEMORY_DECAY_RATIO_HIGH
+                return [] unless ratio > Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:memory_decay_high]
 
                 [ReflectionFactory.new_reflection(
                   category:       :memory_health,
@@ -148,7 +154,7 @@ module Legion
                 return [] unless elapsed.is_a?(Numeric) && budget.is_a?(Numeric) && budget.positive?
 
                 utilization = elapsed / budget
-                return [] unless utilization > Constants::BUDGET_OVER_THRESHOLD
+                return [] unless utilization > Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:budget_utilization]
 
                 [ReflectionFactory.new_reflection(
                   category:       :cognitive_load,
@@ -161,13 +167,15 @@ module Legion
 
               def detect_accuracy_trend(history)
                 accuracies = history.filter_map { |h| h.dig(:prediction_engine, :confidence) }
-                return [] if accuracies.size < 5
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection
+                window = policy[:trend_samples]
+                return [] if accuracies.size < window
 
-                recent = accuracies.last(5).sum / 5.0
-                older = accuracies.first(5).sum / 5.0
+                recent = accuracies.last(window).sum.fdiv(window)
+                older = accuracies.first(window).sum.fdiv(window)
                 drop = older - recent
 
-                return [] unless drop > Constants::PREDICTION_ACCURACY_DROP
+                return [] unless drop > policy[:prediction_drop]
 
                 [ReflectionFactory.new_reflection(
                   category:       :prediction_calibration,

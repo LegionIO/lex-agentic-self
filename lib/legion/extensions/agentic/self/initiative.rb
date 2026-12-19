@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
 require 'digest/sha2'
 require 'legion/json'
 require 'legion/extensions/agentic/self/version'
@@ -23,10 +24,6 @@ module Legion
         end
 
         class Initiative
-          MAX_NEEDS = 32
-          MAX_HISTORY = 128
-          MAX_OPTIONS = 16
-          MAX_SUPPORT = 64
           DIGEST = /\A[0-9a-f]{64}\z/
           LABEL = /\A[a-z][a-z0-9_.-]{0,63}\z/
           EXCLUDED = %i[revoked resolved temporary replayed incognito withdrawn quoted generated internal].freeze
@@ -40,14 +37,16 @@ module Legion
 
           def choose(needs:, history:, domain: nil, imprint: nil, **)
             return abstain(:invalid_scope) unless @scope && (domain.nil? || token?(domain))
-            return abstain(:invalid_input) unless bounded?(needs, MAX_NEEDS) && bounded?(history, MAX_HISTORY)
+
+            limits = Legion::Extensions::Agentic::Self::Helpers::Policy.initiative
+            return abstain(:invalid_input) unless bounded?(needs, limits[:max_needs]) && bounded?(history, limits[:max_history])
 
             attempts = Legion::Extensions::Agentic::Learning::OutcomeListener::Helpers::InitiativeAttempts.replay(
               scope: @scope, history: history, agent_id: @owner[:agent_id], identity: @owner[:identity], generation: @owner[:generation]
             )
             uncertainty = Legion::Extensions::Coldstart::Helpers::Imprint.initiative_uncertainty(imprint: imprint)
-            candidates = untried_needs(needs, domain, attempts)
-            scores = candidates.flat_map { |need| score_options(need, attempts, uncertainty) }
+            candidates = untried_needs(needs, domain, attempts, limits)
+            scores = candidates.flat_map { |need| score_options(need, attempts, uncertainty, limits) }
             select_work(candidates, scores)
           end
 
@@ -66,9 +65,9 @@ module Legion
             selection(need, best, scores)
           end
 
-          def untried_needs(needs, domain, attempts)
+          def untried_needs(needs, domain, attempts, limits)
             tried = attempts.map { |trial| trial[:need_id] }
-            groups = needs.select { |need| eligible?(need, domain) }.group_by { |need| need[:id] }
+            groups = needs.select { |need| eligible?(need, domain, limits) }.group_by { |need| need[:id] }
             groups.filter_map do |id, entries|
               entries.first if !tried.include?(id) && entries.uniq.one?
             end
@@ -98,24 +97,24 @@ module Legion
               @owner.all? { |key, value| !row.key?(key) || row[key] == value }
           end
 
-          def eligible?(need, domain)
+          def eligible?(need, domain, limits)
             return false unless scoped?(need) && need[:status] == 'proposed'
-            return false unless %w[need opportunity].include?(need[:kind]) && supported?(need)
+            return false unless %w[need opportunity].include?(need[:kind]) && supported?(need, limits)
             return false if domain && need[:domain] != domain
             return false unless token?(need[:domain]) && token?(need[:focus])
 
             options = need[:options]
             clarifiers = need.fetch(:clarifying_options, [])
-            valid_options?(options, clarifiers)
+            valid_options?(options, clarifiers, limits)
           end
 
-          def valid_options?(options, clarifiers)
-            return false unless bounded?(options, MAX_OPTIONS) && !options.empty? && options.all? { |option| token?(option) }
+          def valid_options?(options, clarifiers, limits)
+            return false unless bounded?(options, limits[:max_options]) && !options.empty? && options.all? { |option| token?(option) }
 
-            bounded?(clarifiers, MAX_OPTIONS) && (clarifiers - options).empty?
+            bounded?(clarifiers, limits[:max_options]) && (clarifiers - options).empty?
           end
 
-          def supported?(need)
+          def supported?(need, limits)
             explicit = need[:source] == 'explicit'
             return false unless explicit || need[:source] == 'inferred'
             return false if need.key?(:explicit) && need[:explicit] != explicit
@@ -124,14 +123,15 @@ module Legion
             return false unless Legion::Extensions::Agentic::Self::SnapshotFields.unit?(value: priority) && priority.positive?
 
             ids = need[:evidence_ids]
-            return false unless bounded?(ids, MAX_SUPPORT) && ids.all? { |id| digest?(id) }
+            return false unless bounded?(ids, limits[:max_support]) && ids.all? { |id| digest?(id) }
 
-            ids.size >= (explicit ? 1 : 2) && ids.uniq.size == ids.size
+            ids.size >= (explicit ? limits[:min_explicit_support] : limits[:min_inferred_support]) && ids.uniq.size == ids.size
           end
 
-          def score_options(need, attempts, uncertainty)
+          def score_options(need, attempts, uncertainty, limits)
             local = attempts.select { |trial| trial[:domain] == need[:domain] }
             drive = clarification_drive(need, local, uncertainty)
+            drive[:clarification_bonus] *= limits[:clarification_weight]
             by_approach = local.group_by { |trial| trial[:approach] }
             need[:options].uniq.map do |approach|
               assess(need, approach, by_approach.fetch(approach, []), drive)

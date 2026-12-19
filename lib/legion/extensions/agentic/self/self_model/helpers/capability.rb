@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
+
 module Legion
   module Extensions
     module Agentic
@@ -11,35 +13,34 @@ module Legion
 
               attr_reader :id, :name, :domain, :competence, :attempts, :successes, :state, :calibration_error
 
-              def initialize(id:, name:, domain: :general, competence: DEFAULT_COMPETENCE)
+              def initialize(id:, name:, domain: :general, competence: Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:initial])
+                rules = Legion::Extensions::Agentic::Self::Helpers::Policy.competence
                 @id                = id
                 @name              = name
                 @domain            = domain
-                @competence        = competence.to_f.clamp(COMPETENCE_FLOOR, COMPETENCE_CEILING)
+                @competence        = competence.to_f.clamp(rules[:floor], rules[:ceiling])
                 @attempts          = 0
                 @successes         = 0
                 @calibration_error = 0.0
-                @state             = compute_state
+                @state             = compute_state(rules)
               end
 
               def record_attempt(predicted_success:, actual_success:, **)
                 prediction = prediction_probability(predicted_success)
                 raise ArgumentError, 'expected a boolean outcome' unless [true, false].include?(actual_success)
 
+                rules = Legion::Extensions::Agentic::Self::Helpers::Policy.competence
                 @attempts += 1
                 @successes += 1 if actual_success
 
                 outcome = actual_success ? 1.0 : 0.0
                 error = prediction - outcome
-                alpha = Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::CALIBRATION_ALPHA
+                alpha = rules[:calibration_alpha]
                 @calibration_error += alpha * (error - @calibration_error)
 
                 @competence += alpha * (outcome - @competence)
-                @competence = @competence.clamp(
-                  Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::COMPETENCE_FLOOR,
-                  Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::COMPETENCE_CEILING
-                )
-                @state = compute_state
+                @competence = @competence.clamp(rules[:floor], rules[:ceiling])
+                @state = compute_state(rules)
               end
 
               def competence_label
@@ -48,15 +49,15 @@ module Legion
               end
 
               def calibrated?
-                @calibration_error.abs < 0.15
+                @calibration_error.abs < Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:calibration_tolerance]
               end
 
               def overconfident?
-                @calibration_error > OVERCONFIDENCE_THRESHOLD
+                @calibration_error > Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:overconfidence]
               end
 
               def underconfident?
-                @calibration_error < UNDERCONFIDENCE_THRESHOLD
+                @calibration_error < Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:underconfidence]
               end
 
               def to_h
@@ -86,12 +87,12 @@ module Legion
                 raise ArgumentError, 'expected a boolean prediction or probability in [0, 1]'
               end
 
-              def compute_state
-                if @competence < 0.2
+              def compute_state(rules)
+                if @competence < rules[:developing_at]
                   :unknown
-                elsif @competence < 0.5
+                elsif @competence < rules[:competent_at]
                   :developing
-                elsif @competence < 0.8
+                elsif @competence < rules[:expert_at]
                   :competent
                 else
                   :expert

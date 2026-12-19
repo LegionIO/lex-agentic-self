@@ -71,9 +71,12 @@ Legion::Extensions::Agentic::Self.method_competence(outcomes: [{ method: 'run_ch
 # => { 'run_checks' => { competence: 0.55, attempts: 1, successes: 1 } }
 ```
 
-Replay uses the latest 200 entries and up to 100 distinct method labels. Only
+By default, replay uses the latest 200 entries and up to 100 distinct method labels. Only
 boolean outcomes and lowercase method identifiers of up to 64 characters count.
-The estimate starts from 0.5 for each method on each replay.
+The default estimate starts from 0.5 for each method on each replay.
+An optional block receives each scored outcome in chronological order. A caller
+can collect its evidence ID without repeating the history and method filters.
+The returned scores are the same with or without the block.
 
 ## Choosing an initiative
 
@@ -91,12 +94,12 @@ proposal = Legion::Extensions::Agentic::Self.choose_initiative(
 )
 ```
 
-Pass up to 32 needs with up to 16 ordered method tokens per need and 128
+The default limits allow 32 needs with up to 16 ordered method tokens per need and 128
 chronological events. Each need and event must carry the scope digest supplied by
-Executive. One explicit observation or two independent reports of an inferred
-need are required. Raw topic wording never enters the scoring calculation.
+Executive. Self requires at least one explicit observation or two independent
+reports of an inferred need. Raw topic wording never enters the scoring calculation.
 
-Learning’s `OutcomeListener::Helpers::InitiativeAttempts.replay` matches each
+Learning’s `Legion::Extensions::Agentic::Learning::OutcomeListener::Helpers::InitiativeAttempts.replay` matches each
 check to an attempt within this call’s scope. Only a successful check can receive
 a human benefit grade. The latest grade replaces earlier feedback on that attempt.
 Synapse estimates benefit with a neutral prior. A report on the same topic has
@@ -111,6 +114,50 @@ question earns no grade and is withheld from repetition. Equal scores retain the
 caller's relevance order. The result is a proposal or an abstention with evidence
 IDs and scores. Executive retains ownership of work, withdrawal and authorization.
 
+## Learning settings
+
+Set overrides under `extensions.agentic.self`. The same settings apply in the
+host and in standalone sessions. Each operation reads the current settings
+and fills omitted keys from [the extension defaults](lib/legion/extensions/agentic/self/settings.rb).
+The example below requires three independent reports for an inferred need,
+disables the clarification bonus, and shortens the method replay window.
+
+```yaml
+extensions:
+  agentic:
+    self:
+      initiative:
+        min_inferred_support: 3
+        clarification_weight: 0.0
+      competence:
+        max_history: 80
+        calibration_alpha: 0.15
+      tick_metrics:
+        mesh_scale: 30
+      personality:
+        signal_weights:
+          curiosity_intensity: 0.2
+```
+
+| Section | Default behavior and limits |
+| --- | --- |
+| `initiative` | `max_needs` 32, `max_history` 128, `max_options` 16 and `max_support` 64 are ceilings. `min_explicit_support` starts at 1 and `min_inferred_support` at 2. Both can increase up to `max_support`. `clarification_weight` scales Affect's bonus from 0 to 1. |
+| `competence` | Keep up to 200 recent outcomes and 100 method labels. `initial` 0.5 must sit between `floor` 0.05 and `ceiling` 0.99. `calibration_alpha` 0.1 controls the effect of each measured outcome. The state cutoffs are 0.2, 0.5 and 0.8. |
+| `identity` | `observation_alpha` 0.1 updates the measured baseline. Entropy uses `minimum_sigma` 0.1 and `deviation_scale` 3.0. `low_entropy` 0.2 and `high_entropy` 0.7 define the normal range. Maturity changes at 10, 100 and 1,000 observations. |
+| `tick_metrics` | Counts reach a full signal at 10 novel items, 20 mesh messages, 10 empathy models or 5 conflicts. `partner_message_minimum` defaults to 1. |
+| `personality` | `trait_alpha` 0.02 controls smoothing. `formation_threshold` defaults to 100 observations. `signal_weights` and `partner_weights` accept only known signal names. Partner measurements must exceed `partner_signal_threshold` 0.3. |
+| `reflection` | Monitor cutoffs and `health_weights` control local reflection and health. Keep at most 100 reflections and 20 measurements. `trend_samples` defaults to 5. |
+| `relationship_arc` | Use relative `health_weights`, up to 200 milestones and chapter thresholds of 3, 10 and 25 milestones. Each chapter still requires its original bond stage. |
+
+Counts and window sizes must be positive integers. Fractional weights must be
+finite and between zero and one, with at least one positive entry per group.
+Thresholds must remain ordered. Invalid settings raise `ArgumentError`.
+A tighter limit on initiative history rejects an oversized request in full, so
+a refusal cannot fall out of consideration. Existing snapshots retain their
+schema and original read limits. Shorter history limits apply on the next write
+to each history. Configuration cannot change owner matching, eligible tick
+fields, receipt validation, rejection handling or private-session model opt-outs.
+
 ## Actors
 
 - `Self::DefaultModeNetwork::Actors::Idle` — interval actor, activates DMN during idle periods
@@ -121,10 +168,11 @@ IDs and scores. Executive retains ownership of work, withdrawal and authorizatio
 
 ## Dependencies
 
-Runtime: `legion-cache`, `legion-crypt`, `legion-data`, `legion-json`, `legion-logging`, `legion-settings`, `legion-transport`, `faraday ~> 2.0` (for Identity Microsoft Graph API calls).
+Runtime: `legion-cache`, `legion-crypt`, `legion-data`, `legion-json`, `legion-logging`, `legion-settings >= 1.4.5`, `legion-transport`, `faraday ~> 2.0` (for Identity Microsoft Graph API calls).
 
 Initiative selection uses `lex-agentic-affect`, `lex-agentic-learning`,
-`lex-coldstart` and `lex-synapse` through their local calculation APIs.
+`lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.7
+reads `extensions.coldstart` to determine how many accepted observations count toward imprint.
 
 ## Installation
 

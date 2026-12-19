@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
 require 'digest/sha2'
 require 'time'
 require 'legion/json'
@@ -29,9 +30,11 @@ module Legion
               end
 
               def add_milestone(type:, description:, significance:, **)
-                ms = Milestone.new(type: type, description: description, significance: significance)
+                limit = Legion::Extensions::Agentic::Self::Helpers::Policy.relationship_arc[:max_milestones]
+                ms = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Milestone.new(type: type, description: description,
+                                                                                                significance: significance)
                 @milestones << ms
-                @milestones.shift while @milestones.size > Constants::MAX_MILESTONES
+                @milestones.shift(@milestones.size - limit) if @milestones.size > limit
                 @dirty = true
                 ms
               end
@@ -46,11 +49,11 @@ module Legion
 
               def relationship_health(attachment_strength: 0.0, reciprocity_balance: 0.5,
                                       communication_consistency: 0.5, **)
-                w = Constants::HEALTH_WEIGHTS
+                w = Legion::Extensions::Agentic::Self::Helpers::Policy.relationship_arc[:health_weights]
                 score = (attachment_strength.to_f * w[:attachment_strength]) +
                         (reciprocity_balance.to_f * w[:reciprocity_balance]) +
                         (communication_consistency.to_f * w[:communication_consistency])
-                @last_health = score.clamp(0.0, 1.0)
+                @last_health = score.fdiv(w.values.sum).clamp(0.0, 1.0)
               end
 
               def dirty?
@@ -122,12 +125,14 @@ module Legion
               end
 
               def derive_chapter(bond_stage)
-                Constants::CHAPTER_THRESHOLDS.each_key.reverse_each do |chapter|
-                  threshold = Constants::CHAPTER_THRESHOLDS[chapter]
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.relationship_arc
+                thresholds = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::CHAPTER_THRESHOLDS
+                thresholds.each_key.reverse_each do |chapter|
+                  threshold = thresholds[chapter]
                   stage_idx = BOND_STAGE_ORDER.index(threshold[:stage]) || 0
                   current_stage_idx = BOND_STAGE_ORDER.index(bond_stage) || 0
 
-                  return chapter if @milestones.size >= threshold[:milestones] &&
+                  return chapter if @milestones.size >= policy.fetch(:"#{chapter}_at") &&
                                     current_stage_idx >= stage_idx
                 end
                 :formative

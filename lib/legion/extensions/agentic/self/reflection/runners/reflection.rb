@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
+
 module Legion
   module Extensions
     module Agentic
@@ -167,7 +169,8 @@ module Legion
                 curiosity = tick_results[:working_memory_integration]
                 return unless curiosity.is_a?(Hash) && curiosity[:curiosity_intensity].is_a?(Numeric)
 
-                score = 1.0 - ([curiosity[:curiosity_intensity], 1.0].min * 0.3)
+                penalty = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:curiosity_penalty]
+                score = 1.0 - ([curiosity[:curiosity_intensity], 1.0].min * penalty)
                 reflection_store.update_category_score(:curiosity_effectiveness, score)
               end
 
@@ -208,7 +211,7 @@ module Legion
                 return unless state.is_a?(Hash) && state[:mode_transitions].is_a?(Numeric)
 
                 transitions = state[:mode_transitions].to_f
-                threshold = Helpers::Constants::MODE_OSCILLATION_THRESHOLD.to_f
+                threshold = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:mode_oscillation]
                 reflection_store.update_category_score(:mode_patterns, [1.0 - (transitions / threshold), 0.0].max)
               end
             end

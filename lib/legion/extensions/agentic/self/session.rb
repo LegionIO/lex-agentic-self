@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
 require 'digest/sha2'
 require 'legion/json'
 require 'legion/extensions/agentic/self/version'
@@ -20,8 +21,8 @@ module Legion
           Legion::Extensions::Agentic::Self::Session.new(agent_id: agent_id, identity: identity)
         end
 
-        def self.method_competence(outcomes:, **)
-          Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel.method_competence(outcomes: outcomes)
+        def self.method_competence(outcomes:, **, &)
+          Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel.method_competence(outcomes: outcomes, &)
         end
 
         # Owned by the caller for one agent and authenticated partner. Storage,
@@ -44,6 +45,8 @@ module Legion
 
           def observe_tick(tick_results:, observations: {}, **)
             measurements = dimensions(observations)
+            # Validate identity policy before the personality model can change.
+            Legion::Extensions::Agentic::Self::Helpers::Policy.identity
             @lock.synchronize do
               changed = @personality.personality_store.update(tick_results: tick_results)
               @fingerprint.observe_all(observations: measurements)
@@ -63,9 +66,9 @@ module Legion
               return { status: :deferred, meaningful: false, reason: :no_baseline } if measurements.empty?
 
               entropy = @fingerprint.current_entropy(observations: measurements)
+              classification = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions.classify_entropy(entropy: entropy)
               { status: :completed, meaningful: true, entropy: entropy, trend: @fingerprint.entropy_trend,
-                classification: Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions.classify_entropy(entropy: entropy),
-                in_range: Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::OPTIMAL_ENTROPY_RANGE.cover?(entropy),
+                classification: classification, in_range: classification == :normal,
                 dimensions_observed: measurements.keys, observation_count: @fingerprint.observation_count }
             end
           end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/self/version'
+require 'legion/extensions/agentic/self/settings'
 require 'legion/extensions/agentic/self/fingerprint'
 require 'legion/extensions/agentic/self/narrative_arc'
 require 'legion/extensions/agentic/self/anchor'

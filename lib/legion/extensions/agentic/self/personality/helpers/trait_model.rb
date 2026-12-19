@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/policy'
 require 'legion/extensions/agentic/self/snapshot_fields'
 
 module Legion
@@ -20,12 +21,13 @@ module Legion
               end
 
               def update(**signals)
-                observations = extract_observations(signals)
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
+                observations = extract_observations(signals, policy)
                 return if observations.empty?
 
-                apply_observations(observations)
+                apply_observations(observations, policy[:trait_alpha])
                 @observation_count += 1
-                record_snapshot
+                record_snapshot(policy[:max_history])
                 true
               end
 
@@ -34,16 +36,17 @@ module Legion
               end
 
               def apply_partner_signals(**signals)
-                observations = extract_partner_observations(signals)
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
+                observations = extract_partner_observations(signals, policy)
                 return if observations.empty?
 
-                apply_observations(observations)
-                record_snapshot
+                apply_observations(observations, policy[:trait_alpha])
+                record_snapshot(policy[:max_history])
                 true
               end
 
               def formed?
-                @observation_count >= Constants::FORMATION_THRESHOLD
+                @observation_count >= Legion::Extensions::Agentic::Self::Helpers::Policy.personality[:formation_threshold]
               end
 
               def dominant_trait(**)
@@ -57,9 +60,10 @@ module Legion
                 value = @traits[name.to_sym]
                 return nil unless value
 
-                if value >= Constants::HIGH_THRESHOLD
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
+                if value >= policy[:high_threshold]
                   :high
-                elsif value <= Constants::LOW_THRESHOLD
+                elsif value <= policy[:low_threshold]
                   :low
                 else
                   :mid
@@ -78,29 +82,31 @@ module Legion
               end
 
               def stability
-                return 0.0 if @history.size < 5
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
+                return 0.0 if @history.size < policy[:min_samples]
 
-                recent = @history.last(10)
+                recent = @history.last(policy[:trend_window])
                 variances = Constants::TRAITS.map do |t|
                   values = recent.map { |h| h[:traits][t] }
                   mean = values.sum / values.size.to_f
                   values.sum { |v| (v - mean)**2 } / values.size.to_f
                 end
                 avg_variance = variances.sum / variances.size.to_f
-                (1.0 - (avg_variance * 10)).clamp(0.0, 1.0)
+                (1.0 - (avg_variance * policy[:stability_scale])).clamp(0.0, 1.0)
               end
 
               def trend(name)
-                return :insufficient_data if @history.size < 5
+                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
+                return :insufficient_data if @history.size < policy[:min_samples]
 
-                values = @history.last(10).map { |h| h[:traits][name.to_sym] }
+                values = @history.last(policy[:trend_window]).map { |h| h[:traits][name.to_sym] }
                 first_half = values[0...(values.size / 2)]
                 second_half = values[(values.size / 2)..]
                 diff = (second_half.sum / second_half.size.to_f) - (first_half.sum / first_half.size.to_f)
 
-                if diff > 0.02
+                if diff > policy[:trend_delta]
                   :increasing
-                elsif diff < -0.02
+                elsif diff < -policy[:trend_delta]
                   :decreasing
                 else
                   :stable
@@ -149,13 +155,16 @@ module Legion
                 end
               end
 
-              def extract_partner_observations(signals)
+              def extract_partner_observations(signals, policy)
                 observations = Hash.new { |h, k| h[k] = [] }
 
-                Constants::PARTNER_SIGNAL_MAP.each do |signal_key, (trait, direction, weight)|
+                Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::PARTNER_SIGNAL_MAP.each do |signal_key, (trait, direction)|
+                  weight = policy[:partner_weights][signal_key]
+                  next if weight.zero?
+
                   value = signals[signal_key]
                   next unless value.is_a?(Numeric)
-                  next if value <= Constants::PARTNER_SIGNAL_THRESHOLD
+                  next if value <= policy[:partner_signal_threshold]
 
                   effective = direction == :positive ? value : 1.0 - value
                   observations[trait] << { value: effective, weight: weight }
@@ -164,10 +173,13 @@ module Legion
                 observations
               end
 
-              def extract_observations(signals)
+              def extract_observations(signals, policy)
                 observations = Hash.new { |h, k| h[k] = [] }
 
-                Constants::SIGNAL_MAP.each do |signal_key, (trait, direction, weight)|
+                Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::SIGNAL_MAP.each do |signal_key, (trait, direction)|
+                  weight = policy[:signal_weights][signal_key]
+                  next if weight.zero?
+
                   value = signals[signal_key]
                   next unless value.is_a?(Numeric)
 
@@ -178,14 +190,14 @@ module Legion
                 observations
               end
 
-              def apply_observations(observations)
+              def apply_observations(observations, alpha)
                 observations.each do |trait, obs_list|
                   weighted_sum = obs_list.sum { |o| o[:value] * o[:weight] }
                   total_weight = obs_list.sum { |o| o[:weight] }
                   next if total_weight.zero?
 
                   target = (weighted_sum / total_weight).clamp(0.0, 1.0)
-                  @traits[trait] = ema(@traits[trait], target, Constants::TRAIT_ALPHA)
+                  @traits[trait] = ema(@traits[trait], target, alpha)
                 end
               end
 
@@ -193,9 +205,9 @@ module Legion
                 (current * (1.0 - alpha)) + (observed * alpha)
               end
 
-              def record_snapshot
+              def record_snapshot(limit)
                 @history << { traits: @traits.dup, at: Time.now.utc }
-                @history.shift while @history.size > Constants::MAX_HISTORY
+                @history.shift(@history.size - limit) if @history.size > limit
               end
             end
           end

@@ -1,0 +1,59 @@
+# frozen_string_literal: true
+
+require 'legion/extensions/agentic/self/personality/helpers/constants'
+require 'legion/extensions/agentic/self/reflection/helpers/constants'
+require 'legion/extensions/agentic/self/relationship_arc/helpers/constants'
+require 'legion/extensions/agentic/self/self_model/helpers/constants'
+
+module Legion
+  module Extensions
+    module Agentic
+      module Self
+        # Snapshot capacities, phase fields and signal directions are fixed.
+        # The live limits can reduce new work without changing the stored format.
+        def self.default_settings(**)
+          {
+            initiative:       {
+              max_needs: 32, max_history: 128, max_options: 16, max_support: 64,
+              min_explicit_support: 1, min_inferred_support: 2, clarification_weight: 1.0
+            },
+            competence:       {
+              max_history: Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_HISTORY,
+              max_methods: Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_CAPABILITIES,
+              initial: 0.5, floor: 0.05, ceiling: 0.99, calibration_alpha: 0.1,
+              calibration_tolerance: 0.15, overconfidence: 0.3, underconfidence: -0.3,
+              developing_at: 0.2, competent_at: 0.5, expert_at: 0.8
+            },
+            identity:         {
+              observation_alpha: 0.1, minimum_sigma: 0.1, deviation_scale: 3.0, low_entropy: 0.2, high_entropy: 0.7,
+              max_history: 200, trend_window: 10, trend_delta: 0.1, developing_at: 10, established_at: 100, mature_at: 1000
+            },
+            tick_metrics:     {
+              novelty_scale: 10, mesh_scale: 20, empathy_scale: 10, conflict_scale: 5, partner_message_minimum: 1
+            },
+            personality:      {
+              trait_alpha: 0.02, formation_threshold: 100, partner_signal_threshold: 0.3,
+              low_threshold: 0.35, high_threshold: 0.65, trend_window: 10, min_samples: 5, trend_delta: 0.02, stability_scale: 10,
+              max_history: Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::MAX_HISTORY,
+              signal_weights: Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::SIGNAL_MAP.transform_values(&:last),
+              partner_weights: Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::PARTNER_SIGNAL_MAP.transform_values(&:last)
+            },
+            reflection:       {
+              max_reflections: Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::MAX_REFLECTIONS,
+              metric_window_size: Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::METRIC_WINDOW_SIZE,
+              health_weights: Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::HEALTH_WEIGHTS.dup,
+              prediction_confidence_low: 0.4, prediction_drop: 0.2, curiosity_resolution_low: 0.2, curiosity_resolution_high: 0.8,
+              emotion_instability: 0.3, emotion_flatness: 0.05, trust_drop: 0.15, memory_decay_high: 0.8,
+              budget_utilization: 0.9, mode_oscillation: 5, curiosity_penalty: 0.3, trend_samples: 5, min_trust_samples: 3
+            },
+            relationship_arc: {
+              max_milestones: Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::MAX_MILESTONES,
+              health_weights: Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::HEALTH_WEIGHTS.dup,
+              developing_at: 3, established_at: 10, deepening_at: 25
+            }
+          }
+        end
+      end
+    end
+  end
+end

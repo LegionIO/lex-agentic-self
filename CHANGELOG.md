@@ -3,6 +3,8 @@
 ## [0.1.19] - 2026-12-18
 
 ### Dependencies
+- Require `lex-coldstart` 0.1.7 or later so initiative selection uses the configured observation window.
+- Require `legion-settings` 1.4.5 or later for nested extension settings and standalone defaults.
 - Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
 
 ### Added
@@ -10,6 +12,8 @@
 - Ask for clarification on uncertain inferred needs during imprint or after unexpected negative feedback. Skip rejected approaches and unanswered questions.
 
 ### Changed
+- Yield each scored outcome to an optional `method_competence` block so callers can cite the exact trials that contributed to the returned scores.
+- Read validated learning limits, evidence thresholds, score weights and tick scales from `extensions.agentic.self`. Existing defaults, scoped ownership checks and snapshot formats remain unchanged. Tighter retention limits apply on the next write.
 - Use Affect’s initiative drive helper for scoped clarification decisions.
 - Replay initiative receipts through Learning’s stateless helper. Each decision uses only the supplied agent, partner and project.
 - Use private relationship snapshots and matching digest tags for partners. Skip reads and writes if an optional GAIA host cannot identify the subject through its 0.12.0 lookup.

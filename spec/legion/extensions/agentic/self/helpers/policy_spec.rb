@@ -1,0 +1,174 @@
+# frozen_string_literal: true
+
+require 'legion/extensions/agentic/self/session'
+
+RSpec.describe Legion::Extensions::Agentic::Self::Helpers::Policy do
+  let(:session) { Legion::Extensions::Agentic::Self.session(agent_id: 'local-agent', identity: 'reader') }
+  let(:sample) { { communication_cadence: 0.3 } }
+  let(:tick) { { working_memory_integration: { curiosity_intensity: 0.0, active_count: 5 }, prediction_engine: { confidence: 0.25 } } }
+
+  def with_settings(**values, &)
+    Legion::Settings.with_overlay({ extensions: { agentic: { self: values } } }, &)
+  end
+
+  it 'merges only the Self namespace, reads live changes and leaves caller settings untouched' do
+    configured = {}
+    extensions = { agentic: { self: configured, competence: { initial: 0.9 } }, self: { competence: { initial: 0.7 } } }
+    allow(Legion::Settings).to receive(:[]).and_call_original
+    allow(Legion::Settings).to receive(:[]).with(:extensions).and_return(extensions)
+    expect(described_class.competence).to include(initial: 0.5, calibration_alpha: 0.1)
+    expect(configured).to be_empty
+    configured[:personality] = { signal_weights: { novel_domains: 0.25 } }
+    weights = described_class.personality[:signal_weights]
+    expect(weights).to include(novel_domains: 0.25, curiosity_intensity: 0.3)
+    configured[:personality][:signal_weights][:novel_domains] = 0.9
+    expect(described_class.personality[:signal_weights][:novel_domains]).to eq(0.9)
+    expect(weights[:novel_domains]).to eq(0.25)
+    expect(configured).to eq(personality: { signal_weights: { novel_domains: 0.9 } })
+  end
+
+  it 'rejects malformed sections, nonfinite values, weakened evidence requirements and oversized capacities' do
+    invalid = {
+      initiative:       [nil, false, { max_needs: 33 }, { max_history: 129 }, { max_support: 65 }, { max_options: 17 },
+                         { min_inferred_support: 1 }, { min_explicit_support: 0 }, { min_explicit_support: 3, max_support: 2 },
+                         { clarification_weight: Float::NAN }],
+      competence:       [{ initial: 0.01 }, { ceiling: 1.1 }, { max_methods: 101 }, { max_history: 201 }, { calibration_alpha: 0 },
+                         { developing_at: 0.5 }, { underconfidence: 0.1 }],
+      tick_metrics:     [{ mesh_scale: 0 }, { novelty_scale: '10' }, { empathy_scale: -1 }, { conflict_scale: 0.5 }],
+      identity:         [{ observation_alpha: 1.1 }, { minimum_sigma: 0 }, { low_entropy: 0.8 }, { max_history: 201 }, { trend_window: 1 },
+                         { deviation_scale: Float::INFINITY }, { established_at: 1 }],
+      personality:      [{ max_history: 201 }, { partner_weights: false }, { signal_weights: { private_text: 1.0 } }, { trend_window: 4 },
+                         { high_threshold: 0.35 }, { stability_scale: Float::NAN }],
+      reflection:       [{ metric_window_size: 21 }, { max_reflections: 101 }, { trend_samples: 0 }, { curiosity_resolution_high: 0.1 },
+                         { health_weights: { cognitive_load: -1 } }, { emotion_flatness: 0.8 }, { mode_oscillation: 0 }],
+      relationship_arc: [{ max_milestones: 201 }, { developing_at: 10 }, { health_weights: { attachment_strength: 2 } }]
+    }
+    invalid.each do |section, examples|
+      examples.each do |settings|
+        with_settings(section => settings) do
+          expect { described_class.public_send(section) }.to raise_error(ArgumentError)
+        end
+      end
+    end
+  end
+
+  it 'never updates either component of a tick when its configuration is invalid' do
+    original = session.snapshot
+    [{ tick_metrics: { novelty_scale: 0 } }, { identity: { minimum_sigma: 0 } }, { personality: { partner_signal_threshold: -1 } }].each do |invalid|
+      with_settings(**invalid) do
+        expect { session.observe_tick(tick_results: tick, observations: sample) }.to raise_error(ArgumentError)
+        expect(session.snapshot).to eq(original)
+      end
+    end
+
+    zero = described_class.reflection[:health_weights].transform_values { 0.0 }
+    with_settings(reflection: { health_weights: zero }) do
+      expect { session.reflect(tick_results: tick) }.to raise_error(ArgumentError)
+      expect(session.snapshot).to eq(original)
+    end
+  end
+
+  it 'limits recent method evidence without discarding later attempts for a retained method' do
+    outcomes = [{ method: 'old', success: true }, { method: 'verify', success: true },
+                { method: 'other', success: true }, { method: 'verify', success: false }]
+    with_settings(competence: { max_history: 3, max_methods: 1, initial: 0.4, calibration_alpha: 0.5 }) do
+      scores = Legion::Extensions::Agentic::Self.method_competence(outcomes: outcomes, max_methods: 5)
+      expect(scores).to eq('verify' => { competence: 0.35, attempts: 2, successes: 1 })
+    end
+    expect(Legion::Extensions::Agentic::Self.method_competence(outcomes: outcomes).keys).to eq(%w[old verify other])
+  end
+
+  it 'recalibrates an existing capability without accepting malformed outcomes or partial changes' do
+    skill = Legion::Extensions::Agentic::Self::SelfModel::Helpers::Capability.new(id: 'a', name: 'verify')
+    with_settings(competence: { calibration_alpha: 1.0, floor: 0.25, ceiling: 0.75, expert_at: 0.7 }) do
+      skill.record_attempt(predicted_success: 0.25, actual_success: true)
+      expect(skill.to_h).to include(competence: 0.75, attempts: 1, successes: 1, state: :expert, calibration_error: -0.75)
+      skill.record_attempt(predicted_success: 0.75, actual_success: false)
+      expect(skill.competence).to eq(0.25)
+    end
+    before = skill.to_h
+    with_settings(competence: { floor: 0.7 }) do
+      expect { skill.record_attempt(predicted_success: false, actual_success: true) }.to raise_error(ArgumentError)
+    end
+    expect(skill.to_h).to eq(before)
+  end
+
+  it 'uses configured scales and fixed signal directions only for completed measurements of this owner' do
+    with_settings(tick_metrics: { novelty_scale: 5, mesh_scale: 4, empathy_scale: 2, conflict_scale: 2 },
+                  personality:  { trait_alpha: 1.0, formation_threshold: 1, signal_weights: { curiosity_intensity: 0.0 } }) do
+      measured = tick.merge(mesh_interface: { message_count: 2 }, empathy: { model_count: 1 }, conflict: { active_count: 2 })
+      profile = session.observe_tick(tick_results: measured)[:personality]
+      expect(profile).to include(formed: true, observations: 1)
+      expect(profile[:traits]).to include(openness: 1.0, conscientiousness: 0.5, extraversion: 0.5, agreeableness: 0.0)
+      expect(session.observe_tick(tick_results: { curiosity: { intensity: 0.5, status: :failed } })).to include(updated: false)
+    end
+
+    with_settings(tick_metrics: { partner_message_minimum: 2 }, personality: { partner_signal_threshold: 0.7 }) do
+      partner = { agent_id: 'reader', message_count: 1, direct_address_ratio: 0.6 }
+      other = { agent_id: 'someone-else', message_count: 4, direct_address_ratio: 1.0 }
+      expect(session.observe_tick(tick_results: { social: { partners: [partner, other] } })).to include(updated: false)
+    end
+  end
+
+  it 'uses the same live entropy cutoff for classification and range without changing the identity schema' do
+    session.observe_tick(tick_results: {}, observations: sample)
+    observation = { communication_cadence: 0.6 }
+    expect(session.check_entropy(observations: observation)).to include(classification: :normal, in_range: true)
+    with_settings(identity: { high_entropy: 0.3, observation_alpha: 0.5, developing_at: 2 }) do
+      expect(session.check_entropy(observations: observation)).to include(classification: :high_entropy, in_range: false)
+      session.observe_tick(tick_results: {}, observations: observation)
+      expect(session.identity_status).to include(maturity: :developing)
+      expect(session.identity_status.dig(:model, :communication_cadence, :mean)).to be_within(1e-9).of(0.45)
+    end
+    expect(session.snapshot[:identity][:format]).to eq(2)
+  end
+
+  it 'uses current monitor thresholds and relative health weights without retaining raw inputs' do
+    weights = described_class.reflection[:health_weights].transform_values { 0.0 }
+    weights[:prediction_calibration] = 0.5
+    with_settings(reflection: { prediction_confidence_low: 0.2, health_weights: weights }) do
+      result = session.reflect(tick_results: tick.merge(private_text: 'not a measurement'))
+      expect(result).to include(reflections_generated: 0, cognitive_health: 0.25)
+      expect(Legion::JSON.dump(session.snapshot)).not_to include('not a measurement')
+    end
+    expect(session.reflect(tick_results: tick)[:reflections_generated]).to eq(1)
+  end
+
+  it 'restores a previously valid snapshot under tighter limits and trims each history on its next write' do
+    4.times do
+      session.observe_tick(tick_results: tick, observations: sample)
+      session.check_entropy(observations: sample)
+      session.reflect(tick_results: tick)
+    end
+    saved = session.snapshot
+    with_settings(identity: { max_history: 2 }, personality: { max_history: 2 }, reflection: { max_reflections: 2, metric_window_size: 2 }) do
+      restored = Legion::Extensions::Agentic::Self.session(agent_id: 'local-agent', identity: 'reader')
+      expect(restored.restore(snapshot: saved)).to be(true)
+      expect(restored.snapshot).to eq(saved)
+      restored.observe_tick(tick_results: tick, observations: sample)
+      restored.check_entropy(observations: sample)
+      restored.reflect(tick_results: tick)
+      updated = restored.snapshot
+      expect(updated.dig(:identity, :entropy_history).size).to eq(2)
+      expect(updated.dig(:personality, :history).size).to eq(2)
+      expect(updated.dig(:reflection, :entries).size).to eq(2)
+      expect(updated.dig(:reflection, :metric_history).size).to eq(2)
+      expect(updated.dig(:reflection, :total_generated)).to eq(5)
+      expect { restored.restore(snapshot: saved.merge(scope: 'foreign')) }.to raise_error(Legion::Extensions::Agentic::Self::InvalidSnapshot)
+      expect(restored.snapshot).to eq(updated)
+    end
+  end
+
+  it 'preserves chapter stage requirements while changing milestone counts and relative health weights' do
+    engine = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcEngine.new(agent_id: 'reader')
+    with_settings(relationship_arc: { developing_at: 1, max_milestones: 2, health_weights: { attachment_strength: 0.0 } }) do
+      3.times { engine.add_milestone(type: :first_interaction, description: 'scoped', significance: 0.5) }
+      expect(engine.milestones.size).to eq(2)
+      engine.update_chapter!(bond_stage: :initial)
+      expect(engine.current_chapter).to eq(:formative)
+      engine.update_chapter!(bond_stage: :forming)
+      expect(engine.current_chapter).to eq(:developing)
+      expect(engine.relationship_health(attachment_strength: 1.0, reciprocity_balance: 0.2, communication_consistency: 0.6)).to be_within(1e-9).of(0.4)
+    end
+  end
+end
