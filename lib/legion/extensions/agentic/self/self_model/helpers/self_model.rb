@@ -7,7 +7,32 @@ module Legion
         module SelfModel
           module Helpers
             class SelfModel
-              include Constants
+              include Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants
+
+              METHOD_LABEL = /\A[a-z][a-z0-9_.-]{0,63}\z/
+              VALID_OUTCOMES = [true, false].freeze
+
+              # The caller supplies a chronological, deduplicated history for one owner.
+              # Labels are data only. Never intern them or interpret them as runner names.
+              def self.method_competence(outcomes:, **)
+                return {} unless outcomes.is_a?(Array)
+
+                model = new
+                methods = {}
+                outcomes.last(Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_HISTORY).each do |row|
+                  next unless row.is_a?(Hash) && VALID_OUTCOMES.include?(row[:success])
+
+                  label = row[:method]
+                  next unless label.is_a?(String) && label.ascii_only? && METHOD_LABEL.match?(label)
+
+                  capability = methods[label] || model.add_capability(name: label)
+                  next unless capability
+
+                  methods[label] = capability
+                  model.record_outcome(capability_id: capability.id, predicted: capability.competence, actual: row[:success])
+                end
+                methods.transform_values { |capability| capability.to_h.slice(:competence, :attempts, :successes) }
+              end
 
               attr_reader :capabilities, :knowledge_domains, :predictions, :history
 

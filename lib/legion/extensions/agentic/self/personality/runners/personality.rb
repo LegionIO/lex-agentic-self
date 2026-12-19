@@ -10,7 +10,7 @@ module Legion
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
               def update_personality(tick_results: {}, **)
-                personality_store.update(tick_results)
+                personality_store.update(tick_results: tick_results)
                 model = personality_store.model
 
                 {

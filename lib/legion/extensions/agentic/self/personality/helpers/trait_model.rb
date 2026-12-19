@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/snapshot_fields'
+
 module Legion
   module Extensions
     module Agentic
@@ -17,33 +19,38 @@ module Legion
                 @history = []
               end
 
-              def update(signals)
+              def update(**signals)
                 observations = extract_observations(signals)
                 return if observations.empty?
 
                 apply_observations(observations)
                 @observation_count += 1
                 record_snapshot
+                true
               end
 
               def trait(name)
                 @traits[name.to_sym]
               end
 
-              def apply_partner_signals(signals)
+              def apply_partner_signals(**signals)
                 observations = extract_partner_observations(signals)
                 return if observations.empty?
 
                 apply_observations(observations)
                 record_snapshot
+                true
               end
 
               def formed?
                 @observation_count >= Constants::FORMATION_THRESHOLD
               end
 
-              def dominant_trait
-                @traits.max_by { |_k, v| (v - 0.5).abs }&.first
+              def dominant_trait(**)
+                baseline = Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::DEFAULT_TRAIT_VALUE
+                return if @traits.values.all?(baseline)
+
+                @traits.max_by { |_k, v| (v - baseline).abs }&.first
               end
 
               def trait_level(name)
@@ -111,7 +118,36 @@ module Legion
                 }
               end
 
+              # Keep full precision for the next update. The public profile is rounded for display.
+              def snapshot(**)
+                history = @history.map { |row| { traits: row[:traits].dup, at: row[:at].iso8601(9) } }
+                { traits: @traits.dup, observations: @observation_count, history: history }
+              end
+
+              def restore(snapshot:, **)
+                Legion::Extensions::Agentic::Self::SnapshotFields.object(value: snapshot)
+                traits = checked_traits(snapshot[:traits])
+                count = Legion::Extensions::Agentic::Self::SnapshotFields.count(value: snapshot.fetch(:observations) { snapshot[:observation_count] })
+                entries = Legion::Extensions::Agentic::Self::SnapshotFields.list(
+                  value: snapshot.fetch(:history, []), limit: Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::MAX_HISTORY
+                )
+                history = entries.map do |row|
+                  Legion::Extensions::Agentic::Self::SnapshotFields.object(value: row)
+                  { traits: checked_traits(row[:traits]), at: Legion::Extensions::Agentic::Self::SnapshotFields.timestamp(value: row[:at]) }
+                end
+                @traits = traits
+                @observation_count = count
+                @history = history
+              end
+
               private
+
+              def checked_traits(values)
+                Legion::Extensions::Agentic::Self::SnapshotFields.object(value: values)
+                Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAITS.to_h do |trait|
+                  [trait, Legion::Extensions::Agentic::Self::SnapshotFields.unit(value: values[trait])]
+                end
+              end
 
               def extract_partner_observations(signals)
                 observations = Hash.new { |h, k| h[k] = [] }

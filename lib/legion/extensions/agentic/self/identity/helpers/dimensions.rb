@@ -27,13 +27,13 @@ module Legion
 
               module_function
 
-              def new_identity_model
+              def new_identity_model(**)
                 IDENTITY_DIMENSIONS.to_h do |dim|
                   [dim, { mean: 0.5, variance: 0.1, observations: 0, last_observed: nil }]
                 end
               end
 
-              def compute_entropy(observations, model)
+              def compute_entropy(observations:, model:, **)
                 return 0.5 if observations.empty?
 
                 divergences = IDENTITY_DIMENSIONS.filter_map do |dim|
@@ -54,7 +54,7 @@ module Legion
                 clamp(raw / 3.0) # normalize: divergence of 3.0 stddevs = entropy 1.0
               end
 
-              def classify_entropy(entropy)
+              def classify_entropy(entropy:, **)
                 if entropy > HIGH_ENTROPY_THRESHOLD
                   :high_entropy
                 elsif entropy < LOW_ENTROPY_THRESHOLD

@@ -28,7 +28,8 @@ module Legion
 
               def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects
                 defined?(Legion::Data) && Legion::Settings[:data][:connected] != false
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[self] enabled? rescued: #{e.class}: #{e.message}")
                 false
               end
 

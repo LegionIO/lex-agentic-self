@@ -9,7 +9,7 @@ module Legion
             module Monitors
               module_function
 
-              def run_all(tick_results, metric_history)
+              def run_all(tick_results:, metric_history:, **)
                 reflections = []
                 reflections.concat(monitor_predictions(tick_results, metric_history))
                 reflections.concat(monitor_curiosity(tick_results))

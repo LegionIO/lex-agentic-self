@@ -113,7 +113,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::Monitors 
         elapsed:              4.8,
         budget:               5.0
       }
-      results = described_class.run_all(tick_results, [])
+      results = described_class.run_all(tick_results: tick_results, metric_history: [], trace_id: 1)
       expect(results.size).to be >= 3
     end
   end

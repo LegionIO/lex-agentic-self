@@ -41,6 +41,17 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfModel::Helpers::Capability
   end
 
   describe '#record_attempt' do
+    it 'uses a probability directly instead of treating every numeric prediction as true' do
+      cap.record_attempt(predicted_success: 0.25, actual_success: false)
+      expect(cap.calibration_error).to be_within(0.0001).of(0.025)
+    end
+
+    it 'rejects invalid inputs before recording an attempt' do
+      expect { cap.record_attempt(predicted_success: 1.5, actual_success: true) }.to raise_error(ArgumentError)
+      expect { cap.record_attempt(predicted_success: true, actual_success: 'false') }.to raise_error(ArgumentError)
+      expect(cap.attempts).to eq(0)
+    end
+
     it 'increments attempts' do
       cap.record_attempt(predicted_success: true, actual_success: true)
       expect(cap.attempts).to eq(1)

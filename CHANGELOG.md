@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.19] - 2026-12-18
+
+### Dependencies
+- Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
+
+### Added
+- `Legion::Extensions::Agentic::Self.choose_initiative` ranks supported open needs and possible approaches using scoped human feedback and independently verified performance. Replaying the same evidence reproduces the selection without executing work.
+- Ask for clarification on uncertain inferred needs during imprint or after unexpected negative feedback. Skip rejected approaches and unanswered questions.
+
+### Changed
+- Use private relationship snapshots and matching digest tags for partners. Skip reads and writes if an optional GAIA host cannot identify the subject through its 0.12.0 lookup.
+- Restore standalone snapshots with the `data:` keyword. Invalid private session snapshots raise
+  `Legion::Extensions::Agentic::Self::InvalidSnapshot` before replacing state.
+
+## [0.1.18] - 2026-12-18
+### Added
+- Isolated agent and partner sessions learn from completed tick measurements. Their private snapshots restore personality, behavioral baselines, and reflection history without reading the node fingerprint.
+- `Legion::Extensions::Agentic::Self.method_competence` replays attributed method outcomes into independent capability estimates.
+
+### Fixed
+- The snapshot bridge restores live state. Numeric predictions retain their probability when scoring calibration.
+- An empty profile has no dominant trait. Repeating the first measured sample no longer produces false drift against default values.
+- Test standalone identity persistence on a fresh SQLite database with the shipped migration. Retain format-2 variance statistics and convert earlier deviation scales once. Each save commits the model and entropy history together.
+- Refresh metacognition immediately on tick or subsystem evidence, and rediscover extensions when an architecture overview expires.
+
 ## [0.1.17] - 2026-12-16
 ### Fixed
 - Normalize identity entropy by standard deviation and maintain variance correctly, reducing false impersonation detections.

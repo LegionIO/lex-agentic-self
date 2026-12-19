@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +8,8 @@ module Legion
         module Metacognition
           module Runners
             module Registry
+              extend Legion::Logging::Helper
+
               extend self
 
               def register_extension(name:, module_name:, category: 'cognition', **)
@@ -18,7 +21,7 @@ module Legion
                   store.register(entry)
                 end
 
-                Legion::Logging.info "[metacognition:registry] registered #{name} (#{category})"
+                log.info "[metacognition:registry] registered #{name} (#{category})"
                 { success: true, name: name, category: category }
               rescue ArgumentError => e
                 { success: false, error: e.message }
@@ -132,7 +135,8 @@ module Legion
 
               def db_available?
                 defined?(Legion::Data) && Legion::Data.respond_to?(:connection) && Legion::Data.connection
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[self] db_available? rescued: #{e.class}: #{e.message}")
                 false
               end
 

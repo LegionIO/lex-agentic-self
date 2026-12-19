@@ -14,7 +14,7 @@ module Legion
                 observed = (tick_results.is_a?(Hash) && !tick_results.empty?) ||
                            (subsystem_states.is_a?(Hash) && !subsystem_states.empty?)
                 model = if snapshot_store.stale? || observed
-                          fresh = Helpers::SelfModel.build(
+                          fresh = Legion::Extensions::Agentic::Self::Metacognition::Helpers::SelfModel.build(
                             subsystem_states: subsystem_states,
                             tick_results:     tick_results
                           )

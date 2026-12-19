@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
 module Legion
   module Extensions
     module Agentic
@@ -21,11 +22,14 @@ module Legion
                 Be concise (1-3 sentences). Stay in character. Take a clear position.
               PROMPT
 
+              extend Legion::Logging::Helper
+
               module_function
 
               def available?
                 !!(defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?)
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[self] available? rescued: #{e.class}: #{e.message}")
                 false
               end
 
@@ -34,7 +38,7 @@ module Legion
                 response = llm_ask(prompt)
                 parse_generate_turn_response(response)
               rescue StandardError => e
-                Legion::Logging.warn "[self_talk:llm] generate_turn failed: #{e.message}"
+                log.warn "[self_talk:llm] generate_turn failed: #{e.message}"
                 nil
               end
 
@@ -43,7 +47,7 @@ module Legion
                 response = llm_ask(prompt)
                 parse_summarize_dialogue_response(response)
               rescue StandardError => e
-                Legion::Logging.warn "[self_talk:llm] summarize_dialogue failed: #{e.message}"
+                log.warn "[self_talk:llm] summarize_dialogue failed: #{e.message}"
                 nil
               end
 
@@ -70,7 +74,8 @@ module Legion
                 !!(defined?(Legion::LLM::Pipeline::GaiaCaller) &&
                    Legion::LLM.respond_to?(:pipeline_enabled?) &&
                    Legion::LLM.pipeline_enabled?)
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[self] pipeline_available? rescued: #{e.class}: #{e.message}")
                 false
               end
               private_class_method :pipeline_available?

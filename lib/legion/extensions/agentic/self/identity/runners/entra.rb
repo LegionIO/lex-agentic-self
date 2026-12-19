@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -16,6 +18,8 @@ module Legion
             #   - Write operations (transfer ownership, disable apps) update the Legion DB
             #     and emit events; the human completes the Entra side manually
             module Entra # rubocop:disable Legion/Extension/RunnerIncludeHelpers
+              include Legion::Logging::Helper
+
               GRAPH_API_BASE = 'https://graph.microsoft.com/v1.0'
               ENTRA_JWKS_URL_TEMPLATE = 'https://login.microsoftonline.com/%<tenant_id>s/discovery/v2.0/keys'
               ENTRA_ISSUER_TEMPLATE = 'https://login.microsoftonline.com/%<tenant_id>s/v2.0'
@@ -45,7 +49,7 @@ module Legion
                     audience: app_id
                   )
 
-                  Legion::Logging.debug "[identity:entra] token validated: worker=#{worker_id} sub=#{claims[:sub]}"
+                  log.debug "[identity:entra] token validated: worker=#{worker_id} sub=#{claims[:sub]}"
 
                   return {
                     valid:        true,
@@ -59,7 +63,7 @@ module Legion
                 end
 
                 # No token provided — return identity info without token validation
-                Legion::Logging.debug "[identity:entra] validate (no token): worker=#{worker_id} entra_app=#{app_id}"
+                log.debug "[identity:entra] validate (no token): worker=#{worker_id} entra_app=#{app_id}"
 
                 {
                   valid:        true,
@@ -89,7 +93,7 @@ module Legion
 
                 creds = resolve_graph_credentials
                 unless creds
-                  Legion::Logging.debug "[identity:entra] sync_owner fallback to local: worker=#{worker_id}"
+                  log.debug "[identity:entra] sync_owner fallback to local: worker=#{worker_id}"
                   return { synced: true, worker_id: worker_id, source: :local,
                            owner_msid: worker[:owner_msid], synced_at: Time.now.utc }
                 end
@@ -99,7 +103,7 @@ module Legion
                 resp = conn.get("applications/#{entra_object_id}/owners")
 
                 unless resp.success?
-                  Legion::Logging.warn "[identity:entra] graph owner sync failed: #{resp.status}"
+                  log.warn "[identity:entra] graph owner sync failed: #{resp.status}"
                   return { synced: false, worker_id: worker_id, source: :local, owner_msid: worker[:owner_msid] }
                 end
 
@@ -118,7 +122,7 @@ module Legion
                 { synced: true, source: :graph_api, worker_id: worker_id,
                   owner_msid: graph_owner_msid || worker[:owner_msid], changed: !changed.nil?, synced_at: Time.now.utc }
               rescue Helpers::GraphToken::GraphTokenError, Faraday::Error => e
-                Legion::Logging.warn "[identity:entra] graph sync error: #{e.message}"
+                log.warn "[identity:entra] graph sync error: #{e.message}"
                 { synced: false, worker_id: worker_id, source: :local, error: e.message }
               end
 
@@ -155,9 +159,9 @@ module Legion
                 }
 
                 Legion::Events.emit('worker.ownership_transferred', audit) if defined?(Legion::Events)
-                Legion::Logging.info "[identity:entra] ownership transferred (Legion DB): worker=#{worker_id} " \
-                                     "from=#{old_owner} to=#{new_owner_msid} by=#{transferred_by}"
-                Legion::Logging.warn '[identity:entra] Entra app ownership must be updated manually (requires Application.ReadWrite.All)'
+                log.info "[identity:entra] ownership transferred (Legion DB): worker=#{worker_id} " \
+                         "from=#{old_owner} to=#{new_owner_msid} by=#{transferred_by}"
+                log.warn '[identity:entra] Entra app ownership must be updated manually (requires Application.ReadWrite.All)'
 
                 { transferred: true }.merge(audit)
               end
@@ -195,11 +199,11 @@ module Legion
                     auto_pause_orphan(worker, reason: orphan_reason)
                   end
                 rescue Faraday::Error => e
-                  Legion::Logging.warn "[identity:entra] graph error scanning #{worker.worker_id}: #{e.message}"
+                  log.warn "[identity:entra] graph error scanning #{worker.worker_id}: #{e.message}"
                 end
 
                 source = conn ? :graph_api : :local
-                Legion::Logging.debug "[identity:entra] orphan check (#{source}): scanned #{active_workers.size}, skipped #{skipped}"
+                log.debug "[identity:entra] orphan check (#{source}): scanned #{active_workers.size}, skipped #{skipped}"
 
                 {
                   orphans:    orphans.map { |w| { worker_id: w.worker_id, owner_msid: w.owner_msid, reason: :entra_orphan } },
@@ -209,7 +213,7 @@ module Legion
                   checked_at: Time.now.utc
                 }
               rescue Helpers::GraphToken::GraphTokenError => e
-                Legion::Logging.warn "[identity:entra] orphan check token error: #{e.message}"
+                log.warn "[identity:entra] orphan check token error: #{e.message}"
                 { orphans: [], checked: 0, source: :local, error: e.message, checked_at: Time.now.utc }
               end
 
@@ -250,7 +254,7 @@ module Legion
                                     })
 
                 unless resp.success?
-                  Legion::Logging.warn "[identity] token refresh failed for #{worker_id}: #{resp.status}"
+                  log.warn "[identity] token refresh failed for #{worker_id}: #{resp.status}"
                   return { refreshed: false, worker_id: worker_id, error: 'token_request_failed' }
                 end
 
@@ -260,7 +264,7 @@ module Legion
 
                 { refreshed: true, worker_id: worker_id, expires_at: Time.now + expires_in }
               rescue StandardError => e
-                Legion::Logging.warn "[identity] token refresh error: #{e.message}"
+                log.warn "[identity] token refresh error: #{e.message}"
                 { refreshed: false, worker_id: worker_id, error: e.message }
               end
 
@@ -281,7 +285,7 @@ module Legion
                 end
 
                 unless rotation_enabled
-                  Legion::Logging.warn "[identity] credential expiring for #{worker_id} in #{days_remaining.round(1)} days"
+                  log.warn "[identity] credential expiring for #{worker_id} in #{days_remaining.round(1)} days"
                   if defined?(Legion::Events)
                     Legion::Events.emit('worker.credential_expiry_warning', {
                                           worker_id: worker_id, days_remaining: days_remaining.round(1)
@@ -295,7 +299,7 @@ module Legion
 
                 # Graph API rotation is blocked on Azure Application.ReadWrite.All permission.
                 # Emit a loud warning so callers are never silently misled.
-                Legion::Logging.warn "[identity:entra] Client secret rotation is enabled but Graph API rotation is not yet implemented. Worker: #{worker_id}"
+                log.warn "[identity:entra] Client secret rotation is enabled but Graph API rotation is not yet implemented. Worker: #{worker_id}"
                 { rotated: false, worker_id: worker_id, error: 'graph_api_rotation_not_implemented',
                   action_required: 'Manual rotation needed — Graph API write permission not yet granted' }
               end
@@ -320,7 +324,7 @@ module Legion
 
                 results
               rescue StandardError => e
-                Legion::Logging.warn "[identity] credential refresh cycle error: #{e.message}"
+                log.warn "[identity] credential refresh cycle error: #{e.message}"
                 { workers_checked: 0, error: e.message }
               end
 
@@ -359,7 +363,8 @@ module Legion
                 return nil unless secret && secret[:client_id] && secret[:client_secret]
 
                 { tenant_id: tenant_id, client_id: secret[:client_id], client_secret: secret[:client_secret] }
-              rescue StandardError => _e
+              rescue StandardError => e
+                log.warn("[self] resolve_graph_credentials rescued: #{e.class}: #{e.message}")
                 nil
               end
 
@@ -394,7 +399,7 @@ module Legion
                                       })
                 end
 
-                Legion::Logging.warn "[identity:entra] orphan detected: worker=#{worker.worker_id} reason=#{reason} — auto-paused"
+                log.warn "[identity:entra] orphan detected: worker=#{worker.worker_id} reason=#{reason} — auto-paused"
               end
             end
           end

@@ -97,6 +97,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck d
         stub_const('Legion::Data', Module.new)
         stub_const('Legion::Settings', Class.new)
         allow(Legion::Settings).to receive(:[]).with(:data).and_raise(StandardError)
+        allow(actor).to receive(:log).and_return(double('log').as_null_object)
         expect(actor.enabled?).to be false
       end
     end
