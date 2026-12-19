@@ -6,7 +6,7 @@ require 'legion/extensions/agentic/self/version'
 require 'legion/extensions/agentic/self/self_model'
 require 'legion/extensions/agentic/self/snapshot_fields'
 require 'legion/extensions/agentic/affect/initiative_drive'
-require 'legion/extensions/agentic/learning/outcome_listener/initiative_attempts'
+require 'legion/extensions/agentic/learning/outcome_listener/helpers/initiative_attempts'
 require 'legion/extensions/coldstart/helpers/imprint'
 require 'legion/extensions/synapse/helpers/confidence'
 
@@ -42,7 +42,7 @@ module Legion
             return abstain(:invalid_scope) unless @scope && (domain.nil? || token?(domain))
             return abstain(:invalid_input) unless bounded?(needs, MAX_NEEDS) && bounded?(history, MAX_HISTORY)
 
-            attempts = Legion::Extensions::Agentic::Learning::OutcomeListener.initiative_attempts(
+            attempts = Legion::Extensions::Agentic::Learning::OutcomeListener::Helpers::InitiativeAttempts.replay(
               scope: @scope, history: history, agent_id: @owner[:agent_id], identity: @owner[:identity], generation: @owner[:generation]
             )
             uncertainty = Legion::Extensions::Coldstart::Helpers::Imprint.initiative_uncertainty(imprint: imprint)

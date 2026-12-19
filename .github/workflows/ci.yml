@@ -11,7 +11,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
     with:
       companion-gems: >-
-        ${{ github.event_name == 'pull_request' && '{"lex-agentic-affect":{"repository":"LegionIO/lex-agentic-affect","ref":"a5710d669bd8e304e7c56f2be0bff3a3da26833d"},"lex-agentic-learning":{"repository":"LegionIO/lex-agentic-learning","ref":"dd9442c8e87fc13a6ded8ac8a5fff561d1f27ae5"},"lex-coldstart":{"repository":"LegionIO/lex-coldstart","ref":"7e36fd5e39a9b9fd2390b2d83ae60deae19d23ea"},"lex-synapse":{"repository":"LegionIO/lex-synapse","ref":"137ace6e94a6bf8962d27c441127738897b49985"}}' || '{}' }}
+        ${{ github.event_name == 'pull_request' && '{"lex-agentic-affect":{"repository":"LegionIO/lex-agentic-affect","ref":"a5710d669bd8e304e7c56f2be0bff3a3da26833d"},"lex-agentic-learning":{"repository":"LegionIO/lex-agentic-learning","ref":"e029369f3ea7bec05685b73170ee24b078ab744e"},"lex-coldstart":{"repository":"LegionIO/lex-coldstart","ref":"7e36fd5e39a9b9fd2390b2d83ae60deae19d23ea"},"lex-synapse":{"repository":"LegionIO/lex-synapse","ref":"137ace6e94a6bf8962d27c441127738897b49985"}}' || '{}' }}
 
   excluded-files:
     uses: LegionIO/.github/.github/workflows/excluded-files.yml@main
@@ -20,7 +20,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
     with:
       companion-gems: >-
-        ${{ github.event_name == 'pull_request' && '{"lex-agentic-affect":{"repository":"LegionIO/lex-agentic-affect","ref":"a5710d669bd8e304e7c56f2be0bff3a3da26833d"},"lex-agentic-learning":{"repository":"LegionIO/lex-agentic-learning","ref":"dd9442c8e87fc13a6ded8ac8a5fff561d1f27ae5"},"lex-coldstart":{"repository":"LegionIO/lex-coldstart","ref":"7e36fd5e39a9b9fd2390b2d83ae60deae19d23ea"},"lex-synapse":{"repository":"LegionIO/lex-synapse","ref":"137ace6e94a6bf8962d27c441127738897b49985"}}' || '{}' }}
+        ${{ github.event_name == 'pull_request' && '{"lex-agentic-affect":{"repository":"LegionIO/lex-agentic-affect","ref":"a5710d669bd8e304e7c56f2be0bff3a3da26833d"},"lex-agentic-learning":{"repository":"LegionIO/lex-agentic-learning","ref":"e029369f3ea7bec05685b73170ee24b078ab744e"},"lex-coldstart":{"repository":"LegionIO/lex-coldstart","ref":"7e36fd5e39a9b9fd2390b2d83ae60deae19d23ea"},"lex-synapse":{"repository":"LegionIO/lex-synapse","ref":"137ace6e94a6bf8962d27c441127738897b49985"}}' || '{}' }}
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main

@@ -96,7 +96,8 @@ chronological events. Each need and event must carry the scope digest supplied b
 Executive. One explicit observation or two independent reports of an inferred
 need are required. Raw topic wording never enters the scoring calculation.
 
-Learning matches each check to an attempt. Only a successful check can receive
+Learning’s `OutcomeListener::Helpers::InitiativeAttempts.replay` matches each
+check to an attempt within this call’s scope. Only a successful check can receive
 a human benefit grade. The latest grade replaces earlier feedback on that attempt.
 Synapse estimates benefit with a neutral prior. A report on the same topic has
 more weight than all other topics in that domain combined. Self estimates
