@@ -50,12 +50,12 @@ module Legion
                 }
               end
 
-              def reflect_on_dream(dream_results: {}, **)
+              def reflect_on_dream(dream_results: {}, enhance: true, **)
                 source     = :mechanical
                 reflection = nil
 
-                if Helpers::LlmEnhancer.available?
-                  llm_result = Helpers::LlmEnhancer.reflect_on_dream(dream_results: dream_results)
+                if enhance && Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.available?
+                  llm_result = Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.reflect_on_dream(dream_results: dream_results)
                   if llm_result&.fetch(:reflection, nil)
                     reflection = llm_result[:reflection]
                     source     = :llm
@@ -118,6 +118,13 @@ module Legion
 
               def build_mechanical_dream_reflection(dream_results)
                 return 'Dream cycle completed.' unless dream_results.is_a?(Hash) && dream_results.any?
+
+                evidence = Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.dream_evidence(dream_results: dream_results)
+                if evidence.any?
+                  topic = evidence.values.first.first
+                  check = evidence[:next_checks]&.first
+                  return [topic, check].compact.uniq.join(' ')
+                end
 
                 parts = []
                 if (audit = dream_results[:memory_audit]).is_a?(Hash)

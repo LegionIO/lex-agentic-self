@@ -45,6 +45,7 @@ module Legion
               }
             },
             reflection:       {
+              dream_item_limit: 4, dream_item_bytes: 768,
               max_reflections: Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::MAX_REFLECTIONS,
               metric_window_size: Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::METRIC_WINDOW_SIZE,
               health_weights: {

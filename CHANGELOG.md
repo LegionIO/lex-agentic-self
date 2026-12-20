@@ -12,6 +12,8 @@
 - Ask for clarification on uncertain inferred needs during imprint or after unexpected negative feedback. Skip rejected approaches and unanswered questions.
 
 ### Changed
+- Reflect on concrete questions and observations. Keep metric-only cycles local and support local reflection before a scoped narration request.
+- Send reflection instructions and the prompt in a single `Legion::LLM.chat` request. Use the returned message for dreams and post-tick observations. Provider failures retain the mechanical fallback and programming errors remain visible.
 - Define personality, partner, reflection and relationship weights in the extension settings. Changing a single signal’s positive weight now scales its effect on future measurements while preserving default scores and saved observations.
 - Yield each scored outcome to an optional `method_competence` block so callers can cite the exact trials that contributed to the returned scores.
 - Read validated learning limits, evidence thresholds, score weights and tick scales from `extensions.agentic.self`. Existing defaults, scoped ownership checks and snapshot formats remain unchanged. Tighter retention limits apply on the next write.

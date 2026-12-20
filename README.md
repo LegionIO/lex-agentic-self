@@ -30,6 +30,16 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 | `Self::DefaultModeNetwork` | DMN analog — active during self-referential processing |
 | `Self::RelationshipArc` | Tracks relationship milestones and bond progression with other agents; stamps NarrativeIdentity episodes on milestone events |
 
+Reflection sends one service request per model-assisted reflection and reads
+the resulting message. An unavailable model, an empty answer or a provider
+failure leaves the mechanical reflection in place.
+
+Dream reflection accepts screened text in `dream_results[:evidence]`. Counts
+and raw phase records stay local. With `enhance: false`, Self selects a concrete
+question and check locally, leaving the model request to Language for narration.
+The limits under `extensions.agentic.self.reflection` are `dream_item_limit`
+(four items per field) and `dream_item_bytes` (768 per item). Both can be reduced.
+
 ## Learning in a private session
 
 The host creates one session per durable agent and authenticated partner. Keep that

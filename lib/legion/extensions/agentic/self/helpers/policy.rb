@@ -74,7 +74,7 @@ module Legion
 
               def reflection(**)
                 section(:reflection) do |values, defaults|
-                  bounded!(values, defaults, :max_reflections, :metric_window_size)
+                  bounded!(values, defaults, :max_reflections, :metric_window_size, :dream_item_limit, :dream_item_bytes)
                   integer!(values, :mode_oscillation, 1..)
                   integer!(values, :trend_samples, 1..defaults[:metric_window_size])
                   integer!(values, :min_trust_samples, 2..defaults[:metric_window_size])
