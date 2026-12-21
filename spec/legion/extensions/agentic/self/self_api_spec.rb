@@ -50,6 +50,19 @@ RSpec.describe Legion::Extensions::Agentic::Self do
       described_class.restore_reflections(data: reflections)
     end
 
+    it 'uses the restored standalone profile for Mesh comparisons without consulting a private session' do
+      runner = Legion::Extensions::Agentic::Self::Personality::Runners::Personality
+      traits = described_class.personality_snapshot[:traits].transform_values { 1.0 }
+      expect(runner.personality_compatibility(other_profile: traits)[:compatibility]).to eq(0.5)
+      expect(described_class.restore_personality(data: { traits: traits, observations: 3 })).to be(true)
+      expect(runner.personality_compatibility(other_profile: traits)[:compatibility]).to eq(1.0)
+      private_session = described_class.session(agent_id: 'agent', identity: 'private')
+      expect(private_session.personality_profile[:observations]).to eq(0)
+      runner.update_personality(tick_results: { curiosity: { intensity: 0.0 } })
+      expect(described_class.personality_snapshot[:observations]).to eq(4)
+      expect(private_session.personality_profile[:observations]).to eq(0)
+    end
+
     it 'declines malformed data without changing the live standalone models' do
       profile = described_class.personality_snapshot
       history = described_class.reflection_snapshot

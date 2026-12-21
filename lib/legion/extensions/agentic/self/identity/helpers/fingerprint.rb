@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/logging'
 require 'legion/data/helper'
 require 'legion/data/local'
@@ -21,7 +21,6 @@ module Legion
               include Legion::Data::Helper
 
               PERSISTENCE_FORMAT = 2
-              SNAPSHOT_HISTORY_LIMIT = 200
 
               attr_reader :model, :observation_count, :entropy_history
 
@@ -38,7 +37,9 @@ module Legion
               def observe(dimension:, value:, **)
                 return unless Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.include?(dimension)
 
-                alpha = Legion::Extensions::Agentic::Self::Helpers::Policy.identity[:observation_alpha]
+                limits = Legion::Extensions::Agentic::Self.settings[:identity]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
+                alpha = limits[:observation_alpha]
                 dim = @model[dimension]
                 dim[:observations] += 1
                 @observation_count += 1
@@ -58,13 +59,15 @@ module Legion
 
               def current_entropy(observations: {}, **)
                 entropy = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions.compute_entropy(observations: observations, model: @model)
-                limit = Legion::Extensions::Agentic::Self::Helpers::Policy.identity[:max_history]
+                limits = Legion::Extensions::Agentic::Self.settings[:identity]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
+                limit = limits[:max_history]
                 @entropy_history << { entropy: entropy, at: Time.now.utc }
                 @entropy_history.shift(@entropy_history.size - limit) if @entropy_history.size > limit
                 entropy
               end
 
-              def entropy_trend(window: Legion::Extensions::Agentic::Self::Helpers::Policy.identity[:trend_window], **)
+              def entropy_trend(window: Legion::Extensions::Agentic::Self.settings[:identity][:trend_window], **)
                 recent = @entropy_history.last(window)
                 return :stable if recent.size < 2
 
@@ -73,7 +76,9 @@ module Legion
                 second_half = values[(values.size / 2)..]
 
                 diff = (second_half.sum / second_half.size) - (first_half.sum / first_half.size)
-                delta = Legion::Extensions::Agentic::Self::Helpers::Policy.identity[:trend_delta]
+                limits = Legion::Extensions::Agentic::Self.settings[:identity]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
+                delta = limits[:trend_delta]
                 if diff > delta
                   :rising
                 elsif diff < -delta
@@ -84,12 +89,13 @@ module Legion
               end
 
               def maturity(**)
-                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.identity
-                if @observation_count < policy[:developing_at]
+                limits = Legion::Extensions::Agentic::Self.settings[:identity]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
+                if @observation_count < limits[:developing_at]
                   :nascent
-                elsif @observation_count < policy[:established_at]
+                elsif @observation_count < limits[:established_at]
                   :developing
-                elsif @observation_count < policy[:mature_at]
+                elsif @observation_count < limits[:mature_at]
                   :established
                 else
                   :mature
@@ -127,7 +133,8 @@ module Legion
                            observations:  Legion::Extensions::Agentic::Self::SnapshotFields.count(value: row[:observations]),
                            last_observed: observed.nil? ? nil : Legion::Extensions::Agentic::Self::SnapshotFields.timestamp(value: observed) }]
                 end
-                history = Legion::Extensions::Agentic::Self::SnapshotFields.list(value: snapshot[:entropy_history], limit: SNAPSHOT_HISTORY_LIMIT).map do |row|
+                history = Legion::Extensions::Agentic::Self::SnapshotFields.list(value: snapshot[:entropy_history],
+                                                                                 limit: Legion::Extensions::Agentic::Self::IDENTITY_HISTORY_LIMIT).map do |row|
                   Legion::Extensions::Agentic::Self::SnapshotFields.object(value: row)
                   { entropy: Legion::Extensions::Agentic::Self::SnapshotFields.unit(value: row[:entropy]),
                     at:      Legion::Extensions::Agentic::Self::SnapshotFields.timestamp(value: row[:at]) }
@@ -147,13 +154,14 @@ module Legion
                   return nil
                 end
 
+                require 'legion/extensions/agentic/self/identity/local_models'
                 db = local_data_connection
                 db.transaction(savepoint: true) do
+                  fingerprints = Legion::Data::Model::Local::Identity::Fingerprint.on(database: db)
                   @model.each do |dimension, values|
-                    db[:identity_fingerprint].insert_conflict(target: :dimension, update: values)
-                                             .insert(values.merge(dimension: dimension.to_s))
+                    fingerprints.insert_conflict(target: :dimension, update: values).insert(values.merge(dimension: dimension.to_s))
                   end
-                  save_metadata(db)
+                  save_metadata(database: db)
                 end
                 true
               rescue Sequel::Error => e
@@ -167,11 +175,13 @@ module Legion
               def load_from_local(**)
                 return unless local_available?
 
+                require 'legion/extensions/agentic/self/identity/local_models'
                 db = local_data_connection
                 # Read one consistent pair, then decode outside the adapter's error translation.
                 names = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.map(&:to_s)
                 meta, rows = db.transaction do
-                  [db[:identity_meta].first, db[:identity_fingerprint].where(dimension: names).all]
+                  [Legion::Data::Model::Local::Identity::Meta.on(database: db).first,
+                   Legion::Data::Model::Local::Identity::Fingerprint.on(database: db).where(dimension: names).all]
                 end
                 state, count = local_state(meta: meta, rows: rows)
                 restore(snapshot: state)
@@ -194,10 +204,10 @@ module Legion
 
               private
 
-              def save_metadata(db)
+              def save_metadata(database:)
                 history = Legion::JSON.dump({ format: PERSISTENCE_FORMAT, entries: history_entries })
                 values = { observation_count: @observation_count, entropy_history: history }
-                metadata = db[:identity_meta]
+                metadata = Legion::Data::Model::Local::Identity::Meta.on(database: database)
                 id = metadata.get(:id)
                 id ? metadata.where(id: id).update(values) : metadata.insert(values)
               end

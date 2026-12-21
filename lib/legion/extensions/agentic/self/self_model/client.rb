@@ -6,10 +6,10 @@ module Legion
       module Self
         module SelfModel
           class Client
-            include Runners::SelfModel
+            include Legion::Extensions::Agentic::Self::SelfModel::Runners::SelfModel
 
-            def initialize(model: nil)
-              @model = model || Helpers::SelfModel.new
+            def initialize(model: nil, **)
+              @model = model || Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel.new
             end
           end
         end

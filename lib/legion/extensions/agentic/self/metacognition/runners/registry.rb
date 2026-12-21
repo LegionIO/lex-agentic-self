@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/data/settings'
+require 'legion/data/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -8,39 +11,36 @@ module Legion
         module Metacognition
           module Runners
             module Registry
-              extend Legion::Logging::Helper
+              include Legion::Data::Helper
 
               extend self
 
               def register_extension(name:, module_name:, category: 'cognition', **)
                 entry = build_entry(name: name, module_name: module_name, category: category, **)
 
-                if db_available?
-                  db_register(entry)
+                if data_connected?
+                  Legion::Data::Model::ExtensionRegistry.create(entry.merge(created_at: Time.now.utc, updated_at: Time.now.utc))
                 else
                   store.register(entry)
                 end
 
                 log.info "[metacognition:registry] registered #{name} (#{category})"
                 { success: true, name: name, category: category }
-              rescue ArgumentError => e
-                { success: false, error: e.message }
               end
 
               def deregister_extension(name:, **)
-                if db_available?
-                  db_deregister(name)
+                if data_connected?
+                  Legion::Data::Model::ExtensionRegistry.where(name: name).delete
                 else
                   store.deregister(name)
                 end
                 { success: true, name: name }
-              rescue ArgumentError => e
-                { success: false, error: e.message }
               end
 
               def list_extensions(status: nil, category: nil, **)
-                extensions = if db_available?
-                               db_list(status: status, category: category)
+                extensions = if data_connected?
+                               filters = { status: status&.to_s, category: category&.to_s }.compact
+                               Legion::Data::Model::ExtensionRegistry.where(filters).all.map(&:values)
                              else
                                store.list(status: status, category: category)
                              end
@@ -48,8 +48,8 @@ module Legion
               end
 
               def extension_status(name:, **)
-                ext = if db_available?
-                        db_get(name)
+                ext = if data_connected?
+                        Legion::Data::Model::ExtensionRegistry.first(name: name)&.values
                       else
                         store.get(name)
                       end
@@ -59,8 +59,9 @@ module Legion
               end
 
               def update_extension(name:, attrs: {}, **)
-                result = if db_available?
-                           db_update(name, attrs)
+                result = if data_connected?
+                           entry = Legion::Data::Model::ExtensionRegistry.first(name: name)
+                           entry&.update(attrs.merge(updated_at: Time.now.utc))&.values
                          else
                            store.update(name, attrs)
                          end
@@ -70,8 +71,8 @@ module Legion
               end
 
               def category_distribution(**)
-                dist = if db_available?
-                         db_category_distribution
+                dist = if data_connected?
+                         Legion::Data::Model::ExtensionRegistry.group_and_count(:category).to_hash(:category, :count)
                        else
                          store.category_distribution
                        end
@@ -83,8 +84,8 @@ module Legion
               end
 
               def degraded_extensions(threshold: 0.4, **)
-                extensions = if db_available?
-                               db_by_health(threshold)
+                extensions = if data_connected?
+                               Legion::Data::Model::ExtensionRegistry.where { health_score < threshold }.all.map(&:values)
                              else
                                store.by_health(threshold: threshold)
                              end
@@ -92,7 +93,7 @@ module Legion
               end
 
               def seed_from_constants(**)
-                capabilities = Helpers::Constants::EXTENSION_CAPABILITIES
+                capabilities = Legion::Extensions::Agentic::Self::Metacognition::Helpers::Constants::EXTENSION_CAPABILITIES
                 seeded = 0
 
                 capabilities.each do |mod_name, category|
@@ -130,50 +131,7 @@ module Legion
               end
 
               def store
-                @store ||= Helpers::RegistryStore.new
-              end
-
-              def db_available?
-                defined?(Legion::Data) && Legion::Data.respond_to?(:connection) && Legion::Data.connection
-              rescue StandardError => e
-                log.warn("[self] db_available? rescued: #{e.class}: #{e.message}")
-                false
-              end
-
-              def db_table
-                Legion::Data.connection[:extensions_registry]
-              end
-
-              def db_register(entry)
-                db_table.insert(entry.merge(created_at: Time.now.utc, updated_at: Time.now.utc))
-              end
-
-              def db_deregister(name)
-                db_table.where(name: name).delete
-              end
-
-              def db_get(name)
-                db_table.where(name: name).first
-              end
-
-              def db_list(status: nil, category: nil)
-                ds = db_table
-                ds = ds.where(status: status.to_s) if status
-                ds = ds.where(category: category.to_s) if category
-                ds.all
-              end
-
-              def db_update(name, attrs)
-                db_table.where(name: name).update(attrs.merge(updated_at: Time.now.utc))
-                db_get(name)
-              end
-
-              def db_category_distribution
-                db_table.group_and_count(:category).all.to_h { |r| [r[:category], r[:count]] }
-              end
-
-              def db_by_health(threshold)
-                db_table.where { health_score < threshold }.all
+                @store ||= Legion::Extensions::Agentic::Self::Metacognition::Helpers::RegistryStore.new
               end
             end
           end

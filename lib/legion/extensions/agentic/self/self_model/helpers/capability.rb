@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'legion/extensions/agentic/self/helpers/validation'
 
 module Legion
   module Extensions
@@ -9,12 +9,11 @@ module Legion
         module SelfModel
           module Helpers
             class Capability
-              include Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants
-
               attr_reader :id, :name, :domain, :competence, :attempts, :successes, :state, :calibration_error
 
-              def initialize(id:, name:, domain: :general, competence: Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:initial])
-                rules = Legion::Extensions::Agentic::Self::Helpers::Policy.competence
+              def initialize(id:, name:, domain: :general, competence: Legion::Extensions::Agentic::Self.settings[:competence][:initial], **)
+                rules = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
                 @id                = id
                 @name              = name
                 @domain            = domain
@@ -29,7 +28,8 @@ module Legion
                 prediction = prediction_probability(predicted_success)
                 raise ArgumentError, 'expected a boolean outcome' unless [true, false].include?(actual_success)
 
-                rules = Legion::Extensions::Agentic::Self::Helpers::Policy.competence
+                rules = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
                 @attempts += 1
                 @successes += 1 if actual_success
 
@@ -44,20 +44,22 @@ module Legion
               end
 
               def competence_label
-                CONFIDENCE_LABELS.each { |range, lbl| return lbl if range.cover?(@competence) }
+                Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::CONFIDENCE_LABELS.each do |range, lbl|
+                  return lbl if range.cover?(@competence)
+                end
                 :very_low
               end
 
               def calibrated?
-                @calibration_error.abs < Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:calibration_tolerance]
+                @calibration_error.abs < Legion::Extensions::Agentic::Self.settings[:competence][:calibration_tolerance]
               end
 
               def overconfident?
-                @calibration_error > Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:overconfidence]
+                @calibration_error > Legion::Extensions::Agentic::Self.settings[:competence][:overconfidence]
               end
 
               def underconfident?
-                @calibration_error < Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:underconfidence]
+                @calibration_error < Legion::Extensions::Agentic::Self.settings[:competence][:underconfidence]
               end
 
               def to_h

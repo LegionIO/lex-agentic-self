@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'legion/extensions/agentic/self/helpers/validation'
 require 'digest/sha2'
 require 'legion/json'
 require 'legion/extensions/agentic/self/version'
@@ -45,8 +45,8 @@ module Legion
 
           def observe_tick(tick_results:, observations: {}, **)
             measurements = dimensions(observations)
-            # Validate identity policy before the personality model can change.
-            Legion::Extensions::Agentic::Self::Helpers::Policy.identity
+            # Validate identity limits before the personality model can change.
+            Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: Legion::Extensions::Agentic::Self.settings[:identity])
             @lock.synchronize do
               changed = @personality.personality_store.update(tick_results: tick_results)
               @fingerprint.observe_all(observations: measurements)

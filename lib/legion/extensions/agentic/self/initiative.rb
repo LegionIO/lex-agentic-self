@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'legion/extensions/agentic/self/helpers/validation'
 require 'digest/sha2'
 require 'legion/json'
 require 'legion/extensions/agentic/self/version'
@@ -38,7 +38,8 @@ module Legion
           def choose(needs:, history:, domain: nil, imprint: nil, **)
             return abstain(:invalid_scope) unless @scope && (domain.nil? || token?(domain))
 
-            limits = Legion::Extensions::Agentic::Self::Helpers::Policy.initiative
+            limits = Legion::Extensions::Agentic::Self.settings[:initiative]
+            Legion::Extensions::Agentic::Self::Helpers::Validation.initiative!(values: limits)
             return abstain(:invalid_input) unless bounded?(needs, limits[:max_needs]) && bounded?(history, limits[:max_history])
 
             attempts = Legion::Extensions::Agentic::Learning::OutcomeListener::Helpers::InitiativeAttempts.replay(

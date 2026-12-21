@@ -79,7 +79,7 @@ module Legion
               private
 
               def identity_fingerprint
-                @identity_fingerprint ||= Helpers::Fingerprint.new
+                @identity_fingerprint ||= Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint.new
               end
             end
           end

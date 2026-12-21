@@ -11,14 +11,6 @@ module Legion
               MAX_KNOWLEDGE_DOMAINS = 50
               MAX_HISTORY           = 200
 
-              DEFAULT_COMPETENCE  = 0.5
-              COMPETENCE_FLOOR    = 0.05
-              COMPETENCE_CEILING  = 0.99
-              CALIBRATION_ALPHA   = 0.1
-
-              OVERCONFIDENCE_THRESHOLD  =  0.3
-              UNDERCONFIDENCE_THRESHOLD = -0.3
-
               CAPABILITY_STATES = %i[unknown developing competent expert].freeze
               KNOWLEDGE_STATES  = %i[ignorant aware familiar expert].freeze
 

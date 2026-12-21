@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'legion/extensions/agentic/self/helpers/validation'
 
 module Legion
   module Extensions
@@ -9,8 +9,6 @@ module Legion
         module SelfModel
           module Helpers
             class SelfModel
-              include Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants
-
               METHOD_LABEL = /\A[a-z][a-z0-9_.-]{0,63}\z/
               VALID_OUTCOMES = [true, false].freeze
 
@@ -19,7 +17,8 @@ module Legion
               def self.method_competence(outcomes:, **)
                 return {} unless outcomes.is_a?(Array)
 
-                limits = Legion::Extensions::Agentic::Self::Helpers::Policy.competence
+                limits = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: limits)
                 model = new
                 methods = {}
                 outcomes.last(limits[:max_history]).each do |row|
@@ -42,7 +41,7 @@ module Legion
 
               attr_reader :capabilities, :knowledge_domains, :predictions, :history
 
-              def initialize
+              def initialize(**)
                 @capabilities      = {}
                 @knowledge_domains = {}
                 @predictions       = []
@@ -51,8 +50,10 @@ module Legion
                 @dom_counter       = 0
               end
 
-              def add_capability(name:, domain: :general, competence: Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:initial])
-                return nil if @capabilities.size >= MAX_CAPABILITIES
+              def add_capability(name:, domain: :general, competence: Legion::Extensions::Agentic::Self.settings[:competence][:initial], **)
+                limits = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: limits)
+                return nil if @capabilities.size >= limits[:max_methods]
 
                 @cap_counter += 1
                 cap_id = :"cap_#{@cap_counter}"
@@ -61,36 +62,40 @@ module Legion
                 cap
               end
 
-              def add_knowledge_domain(name:, depth: 0.0, breadth: 0.0)
-                return nil if @knowledge_domains.size >= MAX_KNOWLEDGE_DOMAINS
+              def add_knowledge_domain(name:, depth: 0.0, breadth: 0.0, **)
+                return nil if @knowledge_domains.size >= Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_KNOWLEDGE_DOMAINS
 
                 @dom_counter += 1
                 dom_id = :"dom_#{@dom_counter}"
-                dom = KnowledgeDomain.new(id: dom_id, name: name, depth: depth, breadth: breadth)
+                dom = Legion::Extensions::Agentic::Self::SelfModel::Helpers::KnowledgeDomain.new(id: dom_id, name: name, depth: depth, breadth: breadth)
                 @knowledge_domains[dom_id] = dom
                 dom
               end
 
-              def predict_success(capability_id:)
+              def predict_success(capability_id:, **)
                 cap = @capabilities[capability_id]
                 return nil unless cap
 
+                limits = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: limits)
+                limit = limits[:max_history]
                 prediction = { capability_id: capability_id, predicted_probability: cap.competence.round(4),
                                at: Time.now.utc }
                 @predictions << prediction
-                @predictions.shift while @predictions.size > MAX_HISTORY
+                @predictions.shift(@predictions.size - limit) if @predictions.size > limit
                 prediction
               end
 
-              def record_outcome(capability_id:, predicted:, actual:)
+              def record_outcome(capability_id:, predicted:, actual:, **)
                 cap = @capabilities[capability_id]
                 return nil unless cap
 
+                limit = Legion::Extensions::Agentic::Self.settings[:competence][:max_history]
                 cap.record_attempt(predicted_success: predicted, actual_success: actual)
                 event = { type: :outcome, capability_id: capability_id, predicted: predicted,
                           actual: actual, at: Time.now.utc }
                 @history << event
-                @history.shift while @history.size > MAX_HISTORY
+                @history.shift(@history.size - limit) if @history.size > limit
                 event
               end
 
@@ -125,7 +130,7 @@ module Legion
                 mean_error = errors.sum / errors.size.to_f
                 calibrated_count = caps.count(&:calibrated?)
 
-                label = CALIBRATION_LABELS.each do |lbl, threshold|
+                label = Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::CALIBRATION_LABELS.each do |lbl, threshold|
                   break lbl if mean_error <= threshold
                 end
                 label = :uncalibrated unless label.is_a?(Symbol)
@@ -142,7 +147,7 @@ module Legion
                 cap = @capabilities.values.find { |c| c.name == capability_name }
                 return false unless cap
 
-                cap.competence >= Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:competent_at]
+                cap.competence >= Legion::Extensions::Agentic::Self.settings[:competence][:competent_at]
               end
 
               def knows_about?(domain_name)
@@ -153,7 +158,7 @@ module Legion
               end
 
               def overall_confidence
-                return Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:initial] if @capabilities.empty?
+                return Legion::Extensions::Agentic::Self.settings[:competence][:initial] if @capabilities.empty?
 
                 total = @capabilities.values.sum(&:competence)
                 total / @capabilities.size.to_f

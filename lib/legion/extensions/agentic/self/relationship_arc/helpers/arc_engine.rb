@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
-require 'digest/sha2'
+require 'legion/extensions/agentic/self/helpers/validation'
 require 'time'
+require 'timeout'
+require 'legion/extensions/agentic/self/snapshot_fields'
 require 'legion/json'
 require 'legion/logging'
 require 'legion/extensions/agentic/self/relationship_arc/helpers/constants'
@@ -22,75 +23,97 @@ module Legion
               BOND_STAGE_ORDER = %i[initial forming established deep].freeze
               private_constant :BOND_STAGE_ORDER
 
-              def initialize(agent_id:)
-                @agent_id        = agent_id
+              def initialize(agent_id:, **)
+                @agent_id        = agent_id.to_s.dup.freeze
+                @hosted          = Legion.const_defined?(:Gaia, false)
+                # GAIA is optional. Hosts predating the scoped tracker API or
+                # still starting cannot establish ownership of these records.
+                @agent_tag = Legion::Gaia::TrackerPersistence.agent_tag if defined?(Legion::Gaia::TrackerPersistence.agent_tag)
                 @current_chapter = :formative
                 @milestones      = []
-                @dirty           = false
+                @revision = @saved_revision = 0
               end
 
               def add_milestone(type:, description:, significance:, **)
-                limit = Legion::Extensions::Agentic::Self::Helpers::Policy.relationship_arc[:max_milestones]
+                limits = Legion::Extensions::Agentic::Self.settings[:relationship_arc]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.relationship_arc!(values: limits)
+                limit = limits[:max_milestones]
                 ms = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Milestone.new(type: type, description: description,
                                                                                                 significance: significance)
                 @milestones << ms
                 @milestones.shift(@milestones.size - limit) if @milestones.size > limit
-                @dirty = true
+                @revision += 1
                 ms
               end
 
               def update_chapter!(bond_stage: :initial, **)
                 new_chapter = derive_chapter(bond_stage)
-                return if Constants::CHAPTERS.index(new_chapter) <= Constants::CHAPTERS.index(@current_chapter)
+                chapters = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::CHAPTERS
+                return if chapters.index(new_chapter) <= chapters.index(@current_chapter)
 
                 @current_chapter = new_chapter
-                @dirty = true
+                @revision += 1
               end
 
               def relationship_health(attachment_strength: 0.0, reciprocity_balance: 0.5,
                                       communication_consistency: 0.5, **)
-                w = Legion::Extensions::Agentic::Self::Helpers::Policy.relationship_arc[:health_weights]
+                limits = Legion::Extensions::Agentic::Self.settings[:relationship_arc]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.relationship_arc!(values: limits)
+                w = limits[:health_weights]
                 score = (attachment_strength.to_f * w[:attachment_strength]) +
                         (reciprocity_balance.to_f * w[:reciprocity_balance]) +
                         (communication_consistency.to_f * w[:communication_consistency])
                 @last_health = score.fdiv(w.values.sum).clamp(0.0, 1.0)
               end
 
-              def dirty?
-                @dirty
+              def dirty?(**)
+                @revision != @saved_revision
               end
 
-              def mark_clean!
-                @dirty = false
+              def dirty_revision(**)
+                @revision
+              end
+
+              def mark_clean!(revision: @revision, **)
+                return false unless revision == @revision
+
+                @saved_revision = revision
                 self
               end
 
               def to_apollo_entries(**)
-                tags = snapshot_tags
-                return [] unless tags
+                return [] unless snapshot_allowed?
 
-                [{ content: Legion::JSON.dump(arc_state_hash), tags: tags, source_channel: 'gaia',
+                tags = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::TAG_PREFIX
+                return [Legion::Gaia::TrackerPersistence.snapshot_entry(identity: @agent_id, payload: arc_state_hash, tags: tags)] if @hosted
+
+                [{ content: Legion::JSON.dump(arc_state_hash), tags: tags + [@agent_id], source_channel: 'gaia',
                    access_scope: 'private', identity_principal_id: nil }]
               end
 
               def from_apollo(store:, **)
-                tags = snapshot_tags
-                return false unless tags
+                return false unless store && snapshot_allowed?
 
-                result = store.query(text: 'relationship_arc', tags: tags)
-                return false unless result[:success] && result[:results]&.any?
+                entry = latest_snapshot(store: store)
+                return false unless entry && entry[:content].is_a?(String)
 
-                parsed = Legion::JSON.load(result[:results].first[:content])
-                return false unless parsed.is_a?(Hash) && parsed[:agent_id].to_s == @agent_id.to_s
+                parsed = Legion::JSON.load(entry[:content])
+                return false unless parsed.is_a?(Hash) && parsed[:agent_id] == @agent_id
+                return false if @hosted && parsed[:identity] != @agent_id
 
-                rows = parsed.fetch(:milestones, [])
-                return false unless rows.is_a?(Array) && rows.size <= Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::MAX_MILESTONES
-
+                rows = Legion::Extensions::Agentic::Self::SnapshotFields.list(
+                  value: parsed[:milestones], limit: Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::MAX_MILESTONES
+                )
+                chapter = Legion::Extensions::Agentic::Self::SnapshotFields.member(
+                  value: parsed[:current_chapter], choices: Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::CHAPTERS
+                )
                 milestones = rows.map { |row| Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Milestone.from_h(hash: row) }
-                @current_chapter = parsed[:current_chapter]&.to_sym || :formative
+                return false unless snapshot_allowed?
+
+                @current_chapter = chapter
                 @milestones = milestones
                 true
-              rescue Legion::JSON::ParseError, IOError, SystemCallError => e
+              rescue Legion::JSON::ParseError, Legion::Extensions::Agentic::Self::InvalidSnapshot, IOError, SystemCallError, Timeout::Error => e
                 error = IOError.new('Unable to restore relationship state')
                 frames = e.backtrace_locations || caller_locations(0, 8)
                 error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
@@ -106,6 +129,20 @@ module Legion
 
               private
 
+              def latest_snapshot(store:)
+                tags = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::TAG_PREFIX
+                unless @hosted
+                  result = store.query(text: 'relationship_arc', tags: tags + [@agent_id])
+                  return result[:results]&.first if result[:success]
+
+                  return
+                end
+
+                owner = Legion::Gaia::TrackerPersistence.identity_tag(identity: @agent_id)
+                records = Legion::Gaia::TrackerPersistence.entries_for(store: store, tags: tags + [owner])
+                records.max_by { |row| Legion::Gaia::TrackerPersistence.record_order(entry: row) }
+              end
+
               def arc_state_hash
                 { agent_id: @agent_id, current_chapter: @current_chapter,
                   milestones: @milestones.map(&:to_h),
@@ -113,47 +150,30 @@ module Legion
               end
 
               def milestone_today?(milestone)
-                ts = milestone.respond_to?(:created_at) ? milestone.created_at : milestone[:created_at]
-                return false unless ts
-
-                today = ::Time.now
-                t = ts.is_a?(::Time) ? ts.localtime : ::Time.parse(ts.to_s)
-                t.year == today.year && t.mon == today.mon && t.mday == today.mday
-              rescue StandardError => e
-                warn "[arc_engine] milestone_today? error: #{e.message}"
-                false
+                milestone.created_at.getlocal.to_date == Time.now.to_date
               end
 
               def derive_chapter(bond_stage)
-                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.relationship_arc
+                limits = Legion::Extensions::Agentic::Self.settings[:relationship_arc]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.relationship_arc!(values: limits)
                 thresholds = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::CHAPTER_THRESHOLDS
                 thresholds.each_key.reverse_each do |chapter|
                   threshold = thresholds[chapter]
                   stage_idx = BOND_STAGE_ORDER.index(threshold[:stage]) || 0
                   current_stage_idx = BOND_STAGE_ORDER.index(bond_stage) || 0
 
-                  return chapter if @milestones.size >= policy.fetch(:"#{chapter}_at") &&
+                  return chapter if @milestones.size >= limits[:"#{chapter}_at"] &&
                                     current_stage_idx >= stage_idx
                 end
                 :formative
               end
 
-              def snapshot_tags
-                prefix = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::TAG_PREFIX
-                identity = @agent_id.to_s
-                return prefix + [identity] unless defined?(Legion::Gaia)
+              def snapshot_allowed?
+                return false if @agent_id.strip.empty? || @hosted != Legion.const_defined?(:Gaia, false)
+                return true unless @hosted
+                return false unless @agent_tag && defined?(Legion::Gaia::BondRegistry.blocked?)
 
-                # GAIA is optional. Remove the capability gate once the minimum
-                # supported host is 0.12.0. Earlier lookups accept a positional
-                # identity and silently misread a keyword as a Hash.
-                return unless defined?(Legion::Gaia::BondRegistry.partner?)
-                return unless Legion::Gaia::BondRegistry.method(:partner?).parameters.include?(%i[keyreq identity])
-                return if defined?(Legion::Gaia::BondRegistry.blocked?) && Legion::Gaia::BondRegistry.blocked?(identity: identity)
-
-                case Legion::Gaia::BondRegistry.partner?(identity: identity)
-                when true then prefix + ["subject:#{Digest::SHA256.hexdigest(identity)[0, 56]}", 'partner']
-                when false then prefix + [identity]
-                end
+                @agent_tag == Legion::Gaia::TrackerPersistence.agent_tag && !Legion::Gaia::BondRegistry.blocked?(identity: @agent_id)
               rescue IOError, SystemCallError => e
                 error = IOError.new('Partner lookup failed')
                 frames = e.backtrace_locations || caller_locations(0, 8)

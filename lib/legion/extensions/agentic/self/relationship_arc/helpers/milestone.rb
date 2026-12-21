@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'securerandom'
+require 'legion/extensions/agentic/self/snapshot_fields'
+require 'legion/extensions/agentic/self/relationship_arc/helpers/constants'
 
 module Legion
   module Extensions
@@ -11,7 +13,7 @@ module Legion
             class Milestone
               attr_reader :id, :type, :description, :significance, :created_at
 
-              def initialize(type:, description:, significance:, id: nil, created_at: nil)
+              def initialize(type:, description:, significance:, id: nil, created_at: nil, **)
                 @id           = id || SecureRandom.uuid
                 @type         = type.to_sym
                 @description  = description
@@ -25,12 +27,20 @@ module Legion
               end
 
               def self.from_h(hash:, **)
+                Legion::Extensions::Agentic::Self::SnapshotFields.object(value: hash)
+                unless hash[:id].is_a?(String) && !hash[:id].empty? && hash[:description].is_a?(String)
+                  raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'invalid relationship milestone'
+                end
+
+                type = Legion::Extensions::Agentic::Self::SnapshotFields.member(
+                  value: hash[:type], choices: Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::MILESTONE_TYPES
+                )
                 new(
                   id:           hash[:id],
-                  type:         hash[:type],
+                  type:         type,
                   description:  hash[:description],
-                  significance: hash[:significance],
-                  created_at:   hash[:created_at] ? Time.parse(hash[:created_at].to_s) : nil
+                  significance: Legion::Extensions::Agentic::Self::SnapshotFields.unit(value: hash[:significance]),
+                  created_at:   Legion::Extensions::Agentic::Self::SnapshotFields.timestamp(value: hash[:created_at])
                 )
               end
             end

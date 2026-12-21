@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/snapshot_fields'
 
 module Legion
@@ -13,24 +13,25 @@ module Legion
               attr_reader :traits, :observation_count, :history
 
               def initialize
-                @traits = Constants::TRAITS.to_h do |trait|
-                  [trait, Constants::DEFAULT_TRAIT_VALUE]
+                @traits = Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAITS.to_h do |trait|
+                  [trait, Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::DEFAULT_TRAIT_VALUE]
                 end
                 @observation_count = 0
                 @history = []
               end
 
               def update(**signals)
-                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
                 observations = extract_observations(
                   signals, mapping: Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::SIGNAL_MAP,
-                  weights: policy[:signal_weights], defaults: Legion::Extensions::Agentic::Self.default_settings[:personality][:signal_weights]
+                  weights: limits[:signal_weights], defaults: Legion::Extensions::Agentic::Self::SIGNAL_BASELINE
                 )
                 return if observations.empty?
 
-                apply_observations(observations, policy[:trait_alpha])
+                apply_observations(observations, limits[:trait_alpha])
                 @observation_count += 1
-                record_snapshot(policy[:max_history])
+                record_snapshot(limits[:max_history])
                 true
               end
 
@@ -39,21 +40,22 @@ module Legion
               end
 
               def apply_partner_signals(**signals)
-                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
                 observations = extract_observations(
                   signals, mapping: Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::PARTNER_SIGNAL_MAP,
-                  weights: policy[:partner_weights], defaults: Legion::Extensions::Agentic::Self.default_settings[:personality][:partner_weights],
-                  threshold: policy[:partner_signal_threshold]
+                  weights: limits[:partner_weights], defaults: Legion::Extensions::Agentic::Self::PARTNER_BASELINE,
+                  threshold: limits[:partner_signal_threshold]
                 )
                 return if observations.empty?
 
-                apply_observations(observations, policy[:trait_alpha])
-                record_snapshot(policy[:max_history])
+                apply_observations(observations, limits[:trait_alpha])
+                record_snapshot(limits[:max_history])
                 true
               end
 
               def formed?
-                @observation_count >= Legion::Extensions::Agentic::Self::Helpers::Policy.personality[:formation_threshold]
+                @observation_count >= Legion::Extensions::Agentic::Self.settings[:personality][:formation_threshold]
               end
 
               def dominant_trait(**)
@@ -67,10 +69,11 @@ module Legion
                 value = @traits[name.to_sym]
                 return nil unless value
 
-                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
-                if value >= policy[:high_threshold]
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
+                if value >= limits[:high_threshold]
                   :high
-                elsif value <= policy[:low_threshold]
+                elsif value <= limits[:low_threshold]
                   :low
                 else
                   :mid
@@ -81,7 +84,7 @@ module Legion
                 level = trait_level(name)
                 return nil unless level
 
-                Constants::TRAIT_DESCRIPTORS.dig(name.to_sym, level)
+                Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAIT_DESCRIPTORS.dig(name.to_sym, level)
               end
 
               def profile
@@ -89,31 +92,33 @@ module Legion
               end
 
               def stability
-                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
-                return 0.0 if @history.size < policy[:min_samples]
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
+                return 0.0 if @history.size < limits[:min_samples]
 
-                recent = @history.last(policy[:trend_window])
-                variances = Constants::TRAITS.map do |t|
+                recent = @history.last(limits[:trend_window])
+                variances = Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAITS.map do |t|
                   values = recent.map { |h| h[:traits][t] }
                   mean = values.sum / values.size.to_f
                   values.sum { |v| (v - mean)**2 } / values.size.to_f
                 end
                 avg_variance = variances.sum / variances.size.to_f
-                (1.0 - (avg_variance * policy[:stability_scale])).clamp(0.0, 1.0)
+                (1.0 - (avg_variance * limits[:stability_scale])).clamp(0.0, 1.0)
               end
 
               def trend(name)
-                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.personality
-                return :insufficient_data if @history.size < policy[:min_samples]
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
+                return :insufficient_data if @history.size < limits[:min_samples]
 
-                values = @history.last(policy[:trend_window]).map { |h| h[:traits][name.to_sym] }
+                values = @history.last(limits[:trend_window]).map { |h| h[:traits][name.to_sym] }
                 first_half = values[0...(values.size / 2)]
                 second_half = values[(values.size / 2)..]
                 diff = (second_half.sum / second_half.size.to_f) - (first_half.sum / first_half.size.to_f)
 
-                if diff > policy[:trend_delta]
+                if diff > limits[:trend_delta]
                   :increasing
-                elsif diff < -policy[:trend_delta]
+                elsif diff < -limits[:trend_delta]
                   :decreasing
                 else
                   :stable

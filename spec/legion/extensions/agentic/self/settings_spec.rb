@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
+require 'open3'
+require 'tmpdir'
 require 'legion/extensions/agentic/self/session'
 
-RSpec.describe Legion::Extensions::Agentic::Self::Helpers::Policy do
+RSpec.describe Legion::Extensions::Agentic::Self, 'settings' do
   let(:session) { Legion::Extensions::Agentic::Self.session(agent_id: 'local-agent', identity: 'reader') }
   let(:sample) { { communication_cadence: 0.3 } }
   let(:tick) { { working_memory_integration: { curiosity_intensity: 0.0, active_count: 5 }, prediction_engine: { confidence: 0.25 } } }
@@ -25,10 +27,10 @@ RSpec.describe Legion::Extensions::Agentic::Self::Helpers::Policy do
     defaults[:personality][:partner_weights][:partner_consistency] = 0.0
     defaults[:reflection][:health_weights][:trust_drift] = 0.0
     defaults[:relationship_arc][:health_weights][:attachment_strength] = 0.0
-    expect(described_class.personality[:signal_weights][:novel_domains]).to eq(0.4)
-    expect(described_class.personality[:partner_weights][:partner_consistency]).to eq(0.2)
-    expect(described_class.reflection[:health_weights][:trust_drift]).to eq(0.15)
-    expect(described_class.relationship_arc[:health_weights][:attachment_strength]).to eq(0.4)
+    expect(described_class.settings[:personality][:signal_weights][:novel_domains]).to eq(0.4)
+    expect(described_class.settings[:personality][:partner_weights][:partner_consistency]).to eq(0.2)
+    expect(described_class.settings[:reflection][:health_weights][:trust_drift]).to eq(0.15)
+    expect(described_class.settings[:relationship_arc][:health_weights][:attachment_strength]).to eq(0.4)
   end
 
   it 'preserves the default weighted mean and bounds a stronger update by the measurement' do
@@ -90,20 +92,58 @@ RSpec.describe Legion::Extensions::Agentic::Self::Helpers::Policy do
     end
   end
 
-  it 'merges only the Self namespace, reads live changes and leaves caller settings untouched' do
-    configured = {}
+  it 'uses the native root helper and resolves partial overrides without changing the caller or sibling extensions' do
+    expect(described_class.method(:settings).owner).to be(Legion::Settings::Helper)
+    configured = { personality: { signal_weights: { novel_domains: 0.25 } } }
     extensions = { agentic: { self: configured, competence: { initial: 0.9 } }, self: { competence: { initial: 0.7 } } }
-    allow(Legion::Settings).to receive(:[]).and_call_original
-    allow(Legion::Settings).to receive(:[]).with(:extensions).and_return(extensions)
-    expect(described_class.competence).to include(initial: 0.5, calibration_alpha: 0.1)
-    expect(configured).to be_empty
-    configured[:personality] = { signal_weights: { novel_domains: 0.25 } }
-    weights = described_class.personality[:signal_weights]
-    expect(weights).to include(novel_domains: 0.25, curiosity_intensity: 0.3)
-    configured[:personality][:signal_weights][:novel_domains] = 0.9
-    expect(described_class.personality[:signal_weights][:novel_domains]).to eq(0.9)
-    expect(weights[:novel_domains]).to eq(0.25)
-    expect(configured).to eq(personality: { signal_weights: { novel_domains: 0.9 } })
+    Legion::Settings.with_overlay(extensions: extensions) do
+      expect(described_class.settings[:competence]).to include(initial: 0.5, calibration_alpha: 0.1)
+      weights = described_class.settings[:personality][:signal_weights]
+      expect(weights).to include(novel_domains: 0.25, curiosity_intensity: 0.3)
+      with_settings(personality: { signal_weights: { novel_domains: 0.9 } }) do
+        expect(described_class.settings[:personality][:signal_weights][:novel_domains]).to eq(0.9)
+      end
+      expect(weights[:novel_domains]).to eq(0.25)
+      expect(configured).to eq(personality: { signal_weights: { novel_domains: 0.25 } })
+    end
+    expect(described_class.settings[:personality][:signal_weights][:novel_domains]).to eq(0.4)
+  end
+
+  it 'honors profile changes from nested clients in parallel without sharing settings' do
+    profiles = [0.25, 0.75].map do |initial|
+      Thread.new do
+        with_settings(competence: { initial: initial }, personality: { trait_alpha: 0.0 }) do
+          profile = Legion::Extensions::Agentic::Self::SelfModel::Client.new
+          result = profile.add_self_capability(name: 'verify')
+          client = Legion::Extensions::Agentic::Self.session(agent_id: 'agent', identity: 'reader')
+          client.observe_tick(tick_results: tick)
+          [result[:competence], client.personality_profile[:traits][:openness]]
+        end
+      end
+    end
+    expect(profiles.map(&:value)).to eq([[0.25, 0.5], [0.75, 0.5]])
+    expect(described_class.settings[:competence][:initial]).to eq(0.5)
+  end
+
+  it 'registers standalone defaults once, respects preloaded values and replays the defaults on reload' do
+    Dir.mktmpdir do |dir|
+      program = <<~RUBY
+        require 'legion/settings'
+        file = File.join(Dir.pwd, 'test.json')
+        File.write(file, Legion::JSON.dump({ extensions: { agentic: { self: { competence: { initial: 0.4 } }, sibling: { enabled: false } } } }))
+        Legion::Settings.load(config_file: file)
+        require 'legion/extensions/agentic/self/session'
+        subject = Legion::Extensions::Agentic::Self
+        abort unless subject.method_competence(outcomes: [{ method: 'verify', success: true }])['verify'][:competence] == 0.46
+        abort unless Legion::Settings[:extensions][:agentic][:sibling][:enabled] == false
+        File.write(file, Legion::JSON.dump({ extensions: { agentic: { self: { competence: { initial: 0.7 } } } } }))
+        Legion::Settings.reload!
+        abort unless subject.method_competence(outcomes: [{ method: 'verify', success: true }])['verify'][:competence] == 0.73
+        abort unless subject.settings[:identity][:observation_alpha] == 0.1
+      RUBY
+      _, error, status = Open3.capture3({ 'LEGION_DNS_BOOTSTRAP' => 'false', 'HOME' => dir }, RbConfig.ruby, '-e', program, chdir: dir)
+      expect(status).to be_success, error
+    end
   end
 
   it 'rejects malformed sections, nonfinite values, weakened evidence requirements and oversized capacities' do
@@ -125,7 +165,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Helpers::Policy do
     invalid.each do |section, examples|
       examples.each do |settings|
         with_settings(section => settings) do
-          expect { described_class.public_send(section) }.to raise_error(ArgumentError)
+          expect do
+            Legion::Extensions::Agentic::Self::Helpers::Validation.public_send(:"#{section}!", values: described_class.settings[section])
+          end.to raise_error(ArgumentError)
         end
       end
     end
@@ -140,7 +182,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Helpers::Policy do
       end
     end
 
-    zero = described_class.reflection[:health_weights].transform_values { 0.0 }
+    zero = described_class.settings[:reflection][:health_weights].transform_values { 0.0 }
     with_settings(reflection: { health_weights: zero }) do
       expect { session.reflect(tick_results: tick) }.to raise_error(ArgumentError)
       expect(session.snapshot).to eq(original)
@@ -155,6 +197,27 @@ RSpec.describe Legion::Extensions::Agentic::Self::Helpers::Policy do
       expect(scores).to eq('verify' => { competence: 0.35, attempts: 2, successes: 1 })
     end
     expect(Legion::Extensions::Agentic::Self.method_competence(outcomes: outcomes).keys).to eq(%w[old verify other])
+  end
+
+  it 'limits the live model histories and method count under the same profile as replay' do
+    model = Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel.new
+    skill = model.add_capability(name: 'verify')
+    with_settings(competence: { max_history: 2, max_methods: 1 }) do
+      expect(model.add_capability(name: 'another')).to be_nil
+      4.times do
+        model.predict_success(capability_id: skill.id)
+        model.record_outcome(capability_id: skill.id, predicted: 0.5, actual: true)
+      end
+    end
+    expect(model.history.size).to eq(2)
+    expect(model.predictions.size).to eq(2)
+    expect(skill.attempts).to eq(4)
+  end
+
+  it 'uses fractional budget utilization for integer elapsed times' do
+    result = session.reflect(tick_results: { elapsed: 95, budget: 100 })
+    expect(result[:new_reflections]).to include(a_hash_including(category: :cognitive_load))
+    expect(session.cognitive_health[:category_scores][:cognitive_load]).to be_within(0.00001).of(0.05)
   end
 
   it 'recalibrates an existing capability without accepting malformed outcomes or partial changes' do
@@ -203,7 +266,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Helpers::Policy do
   end
 
   it 'uses current monitor thresholds and relative health weights without retaining raw inputs' do
-    weights = described_class.reflection[:health_weights].transform_values { 0.0 }
+    weights = described_class.settings[:reflection][:health_weights].transform_values { 0.0 }
     weights[:prediction_calibration] = 0.5
     with_settings(reflection: { prediction_confidence_low: 0.2, health_weights: weights }) do
       result = session.reflect(tick_results: tick.merge(private_text: 'not a measurement'))

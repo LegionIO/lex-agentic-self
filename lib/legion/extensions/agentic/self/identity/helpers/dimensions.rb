@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'legion/extensions/agentic/self/helpers/validation'
 
 module Legion
   module Extensions
@@ -30,7 +30,8 @@ module Legion
               def compute_entropy(observations:, model:, **)
                 return 0.5 if observations.empty?
 
-                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.identity
+                limits = Legion::Extensions::Agentic::Self.settings[:identity]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
                 divergences = IDENTITY_DIMENSIONS.filter_map do |dim|
                   obs = observations[dim]
                   next unless obs
@@ -39,21 +40,22 @@ module Legion
                   next 0.0 unless baseline && baseline[:observations].positive?
 
                   # Standardize by sigma, retaining a minimum scale for constant baselines.
-                  sigma = [Math.sqrt(baseline[:variance].to_f), policy[:minimum_sigma]].max
+                  sigma = [Math.sqrt(baseline[:variance].to_f), limits[:minimum_sigma]].max
                   (obs - baseline[:mean]).abs / sigma
                 end
 
                 return 0.5 if divergences.empty?
 
                 raw = divergences.sum / divergences.size
-                clamp(raw / policy[:deviation_scale])
+                clamp(raw / limits[:deviation_scale])
               end
 
               def classify_entropy(entropy:, **)
-                policy = Legion::Extensions::Agentic::Self::Helpers::Policy.identity
-                if entropy > policy[:high_entropy]
+                limits = Legion::Extensions::Agentic::Self.settings[:identity]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
+                if entropy > limits[:high_entropy]
                   :high_entropy
-                elsif entropy < policy[:low_entropy]
+                elsif entropy < limits[:low_entropy]
                   :low_entropy
                 else
                   :normal

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/settings'
+require 'legion/settings/helper'
 require 'legion/extensions/agentic/self/personality/helpers/constants'
 require 'legion/extensions/agentic/self/reflection/helpers/constants'
 require 'legion/extensions/agentic/self/relationship_arc/helpers/constants'
@@ -9,13 +11,36 @@ module Legion
   module Extensions
     module Agentic
       module Self
+        # Standalone and nested clients use this same native helper. Their own
+        # namespaces can be deeper than the owning gem's settings path.
+        extend Legion::Settings::Helper
+
+        # Fixed evidence and snapshot bounds. Operators can tighten these.
+        INITIATIVE_BOUNDS = {
+          max_needs: 32, max_history: 128, max_options: 16, max_support: 64,
+          min_explicit_support: 1, min_inferred_support: 2
+        }.freeze
+        DREAM_BOUNDS = { dream_item_limit: 4, dream_item_bytes: 768 }.freeze
+        IDENTITY_HISTORY_LIMIT = 200
+
+        # Reference coefficients keep the measurement scale stable across profiles.
+        SIGNAL_BASELINE = {
+          curiosity_intensity: 0.3, novel_domains: 0.4, prediction_accuracy: 0.3, habit_automatic_ratio: 0.3,
+          error_rate: 0.4, mesh_message_count: 0.4, empathy_model_count: 0.3, cooperation_ratio: 0.4,
+          trust_extension_rate: 0.3, conflict_frequency: 0.3, emotional_volatility: 0.4, anxiety_frequency: 0.3,
+          mood_stability: 0.3
+        }.freeze
+        PARTNER_BASELINE = {
+          partner_engagement_frequency: 0.2, partner_direct_address_ratio: 0.2,
+          partner_content_diversity: 0.2, partner_consistency: 0.2
+        }.freeze
+
         # Snapshot capacities, phase fields and signal directions are fixed.
         # The live limits can reduce new work without changing the stored format.
         def self.default_settings(**)
           {
             initiative:       {
-              max_needs: 32, max_history: 128, max_options: 16, max_support: 64,
-              min_explicit_support: 1, min_inferred_support: 2, clarification_weight: 1.0
+              **INITIATIVE_BOUNDS, clarification_weight: 1.0
             },
             competence:       {
               max_history: Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_HISTORY,
@@ -25,27 +50,23 @@ module Legion
               developing_at: 0.2, competent_at: 0.5, expert_at: 0.8
             },
             identity:         {
+              entra: {
+                token_scope: 'https://graph.microsoft.com/.default', rotation_enabled: false,
+                rotation_buffer_days: 30, standalone_role: 'governance-observer',
+                orphan_check_interval: 14_400, credential_refresh_interval: 21_600
+              },
               observation_alpha: 0.1, minimum_sigma: 0.1, deviation_scale: 3.0, low_entropy: 0.2, high_entropy: 0.7,
-              max_history: 200, trend_window: 10, trend_delta: 0.1, developing_at: 10, established_at: 100, mature_at: 1000
+              max_history: IDENTITY_HISTORY_LIMIT, trend_window: 10, trend_delta: 0.1, developing_at: 10, established_at: 100, mature_at: 1000
             },
             tick_metrics:     { novelty_scale: 10, mesh_scale: 20, empathy_scale: 10, conflict_scale: 5, partner_message_minimum: 1 },
             personality:      {
               trait_alpha: 0.02, formation_threshold: 100, partner_signal_threshold: 0.3,
               low_threshold: 0.35, high_threshold: 0.65, trend_window: 10, min_samples: 5, trend_delta: 0.02, stability_scale: 10,
               max_history: Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::MAX_HISTORY,
-              signal_weights: {
-                curiosity_intensity: 0.3, novel_domains: 0.4, prediction_accuracy: 0.3, habit_automatic_ratio: 0.3,
-                error_rate: 0.4, mesh_message_count: 0.4, empathy_model_count: 0.3, cooperation_ratio: 0.4,
-                trust_extension_rate: 0.3, conflict_frequency: 0.3, emotional_volatility: 0.4, anxiety_frequency: 0.3,
-                mood_stability: 0.3
-              },
-              partner_weights: {
-                partner_engagement_frequency: 0.2, partner_direct_address_ratio: 0.2,
-                partner_content_diversity: 0.2, partner_consistency: 0.2
-              }
+              signal_weights: SIGNAL_BASELINE.dup, partner_weights: PARTNER_BASELINE.dup
             },
             reflection:       {
-              dream_item_limit: 4, dream_item_bytes: 768,
+              **DREAM_BOUNDS,
               max_reflections: Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::MAX_REFLECTIONS,
               metric_window_size: Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::METRIC_WINDOW_SIZE,
               health_weights: {
@@ -67,3 +88,6 @@ module Legion
     end
   end
 end
+
+# Session and initiative may be required before a host discovers the extension.
+Legion::Settings.get.load_module_settings(extensions: { agentic: { self: Legion::Extensions::Agentic::Self.default_settings } })

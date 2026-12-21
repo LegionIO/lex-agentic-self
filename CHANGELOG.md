@@ -3,6 +3,7 @@
 ## [0.1.19] - 2026-12-18
 
 ### Dependencies
+- Require `legion-data` 1.11.12 or later for the extension registry and connection-specific local models.
 - Require `lex-coldstart` 0.1.7 or later so initiative selection uses the configured observation window.
 - Require `legion-settings` 1.4.5 or later for nested extension settings and standalone defaults.
 - Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
@@ -12,6 +13,12 @@
 - Ask for clarification on uncertain inferred needs during imprint or after unexpected negative feedback. Skip rejected approaches and unanswered questions.
 
 ### Changed
+- Register defaults once at load. Nested clients and timers now read the active Self settings through the native extension helper.
+- Move `token_scope`, `rotation_enabled` and `rotation_buffer_days` to `extensions.agentic.self.identity.entra`. The shared tenant and RBAC policy stay with their providers.
+- Read and write fingerprint state through named local Identity models and use the shared extension registry model for metacognition.
+- Compare Mesh traits against the restored standalone personality. Private sessions keep separate profiles.
+- Use the completed one-shot chat response for SelfTalk and accept the `prompt:` keyword for reflection enhancement.
+- Calculate fractional load for integer tick budgets.
 - Reflect on concrete questions and observations. Keep metric-only cycles local and support local reflection before a scoped narration request.
 - Send reflection instructions and the prompt in a single `Legion::LLM.chat` request. Use the returned message for dreams and post-tick observations. Provider failures retain the mechanical fallback and programming errors remain visible.
 - Define personality, partner, reflection and relationship weights in the extension settings. Changing a single signal’s positive weight now scales its effect on future measurements while preserving default scores and saved observations.
@@ -19,7 +26,7 @@
 - Read validated learning limits, evidence thresholds, score weights and tick scales from `extensions.agentic.self`. Existing defaults, scoped ownership checks and snapshot formats remain unchanged. Tighter retention limits apply on the next write.
 - Use Affect’s initiative drive helper for scoped clarification decisions.
 - Replay initiative receipts through Learning’s stateless helper. Each decision uses only the supplied agent, partner and project.
-- Use private relationship snapshots and matching digest tags for partners. Skip reads and writes if an optional GAIA host cannot identify the subject through its 0.12.0 lookup.
+- Use scoped GAIA tracker reads and writes for relationship arcs. Skip missing or revoked identities, isolate agents and keep changes made during a flush.
 - Restore standalone snapshots with the `data:` keyword. Invalid private session snapshots raise
   `Legion::Extensions::Agentic::Self::InvalidSnapshot` before replacing state.
 

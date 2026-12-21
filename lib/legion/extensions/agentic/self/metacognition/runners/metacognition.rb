@@ -30,7 +30,7 @@ module Legion
 
               def self_narrative(tick_results: {}, subsystem_states: {}, **)
                 model = introspect(tick_results: tick_results, subsystem_states: subsystem_states)
-                prose = Helpers::NarratorBridge.narrate_self_model(model)
+                prose = Legion::Extensions::Agentic::Self::Metacognition::Helpers::NarratorBridge.narrate_self_model(model)
 
                 {
                   prose:     prose,
@@ -45,8 +45,8 @@ module Legion
                 sym = subsystem.to_sym
                 ext_sym = sym.to_s.split('_').map(&:capitalize).join.to_sym
 
-                loaded = Helpers::SelfModel.extension_loaded?(ext_sym)
-                category = Helpers::Constants::EXTENSION_CAPABILITIES[ext_sym] || :unknown
+                loaded = Legion::Extensions::Agentic::Self::Metacognition::Helpers::SelfModel.extension_loaded?(ext_sym)
+                category = Legion::Extensions::Agentic::Self::Metacognition::Helpers::Constants::EXTENSION_CAPABILITIES[ext_sym] || :unknown
 
                 latest = snapshot_store.latest
                 state = latest&.dig(:subsystems, sym)
@@ -99,7 +99,7 @@ module Legion
               private
 
               def snapshot_store
-                @snapshot_store ||= Helpers::SnapshotStore.new
+                @snapshot_store ||= Legion::Extensions::Agentic::Self::Metacognition::Helpers::SnapshotStore.new
               end
 
               def capability_summary

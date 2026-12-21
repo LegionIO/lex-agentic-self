@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/self/version'
+require 'timeout'
+
 module Legion
   module Extensions
     module Agentic
@@ -26,59 +29,49 @@ module Legion
 
               module_function
 
+              # The LLM runtime is supplied by the host. Standalone clients
+              # can still use the local dialogue engine without a provider.
               def available?
-                !!(defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?)
-              rescue StandardError => e
-                log.warn("[self] available? rescued: #{e.class}: #{e.message}")
+                Legion.const_defined?(:LLM, false) && Legion::LLM.started?
+              rescue IOError, SystemCallError, Timeout::Error => e
+                handle_exception(e, level: :warn, operation: :self_talk_available)
                 false
               end
 
-              def generate_turn(voice_type:, topic:, prior_turns:)
+              def generate_turn(voice_type:, topic:, prior_turns:, **)
+                return unless available?
+
                 prompt = build_generate_turn_prompt(voice_type: voice_type, topic: topic, prior_turns: prior_turns)
-                response = llm_ask(prompt)
-                parse_generate_turn_response(response)
-              rescue StandardError => e
-                log.warn "[self_talk:llm] generate_turn failed: #{e.message}"
-                nil
+                text = request(prompt: prompt, operation: :generate_turn)
+                parse_generate_turn_response(text) if text
               end
 
-              def summarize_dialogue(topic:, turns:)
+              def summarize_dialogue(topic:, turns:, **)
+                return unless available?
+
                 prompt = build_summarize_dialogue_prompt(topic: topic, turns: turns)
-                response = llm_ask(prompt)
-                parse_summarize_dialogue_response(response)
-              rescue StandardError => e
-                log.warn "[self_talk:llm] summarize_dialogue failed: #{e.message}"
+                text = request(prompt: prompt, operation: :summarize_dialogue)
+                parse_summarize_dialogue_response(text) if text
+              end
+
+              def request(prompt:, operation:)
+                client = "lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}"
+                caller = {
+                  extension: 'lex-agentic-self', mode: :self_talk, phase: 'self_talk',
+                  class: name, client: client, user_agent: client,
+                  requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
+                }
+                response = Legion::LLM.chat(
+                  message: prompt, system: SYSTEM_PROMPT, caller: caller, debate: false,
+                  tools: [], tool_choice: { mode: :none }
+                )
+                text = response&.message&.dig(:content)
+                text.strip if text.is_a?(String) && !text.strip.empty?
+              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+                handle_exception(e, level: :warn, operation: operation)
                 nil
               end
-
-              # --- Private helpers ---
-
-              def llm_ask(prompt)
-                if pipeline_available?
-                  response = Legion::LLM::Pipeline::GaiaCaller.chat(
-                    message: prompt,
-                    phase:   'self_talk',
-                    caller:  { extension: 'lex-agentic-self', mode: :self_talk }
-                  )
-                  content = response&.message&.dig(:content)
-                  ::Struct.new(:content).new(content) if content
-                else
-                  chat = Legion::LLM.chat
-                  chat.with_instructions(SYSTEM_PROMPT)
-                  chat.ask(prompt)
-                end
-              end
-              private_class_method :llm_ask
-
-              def pipeline_available?
-                !!(defined?(Legion::LLM::Pipeline::GaiaCaller) &&
-                   Legion::LLM.respond_to?(:pipeline_enabled?) &&
-                   Legion::LLM.pipeline_enabled?)
-              rescue StandardError => e
-                log.warn("[self] pipeline_available? rescued: #{e.class}: #{e.message}")
-                false
-              end
-              private_class_method :pipeline_available?
+              private_class_method :request
 
               def build_generate_turn_prompt(voice_type:, topic:, prior_turns:)
                 prior_lines = prior_turns.map do |t|
@@ -101,10 +94,7 @@ module Legion
               end
               private_class_method :build_generate_turn_prompt
 
-              def parse_generate_turn_response(response)
-                return nil unless response&.content
-
-                text = response.content
+              def parse_generate_turn_response(text)
                 position_match = text.match(/POSITION:\s*(support|oppose|question|clarify)/i)
                 content_match  = text.match(/CONTENT:\s*(.+)/im)
 
@@ -135,10 +125,7 @@ module Legion
               end
               private_class_method :build_summarize_dialogue_prompt
 
-              def parse_summarize_dialogue_response(response)
-                return nil unless response&.content
-
-                text = response.content
+              def parse_summarize_dialogue_response(text)
                 recommendation_match = text.match(/RECOMMENDATION:\s*(support|oppose|abstain)/i)
                 summary_match        = text.match(/SUMMARY:\s*(.+)/im)
 

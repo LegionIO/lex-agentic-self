@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/personality/helpers/personality_store'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,7 +9,10 @@ module Legion
         module Personality
           module Runners
             module Personality
-              include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
+              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
+                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+
+              extend self
 
               def update_personality(tick_results: {}, **)
                 personality_store.update(tick_results: tick_results)
@@ -72,11 +77,15 @@ module Legion
                   dominant_trait:    model.dominant_trait,
                   profile:           model.profile,
                   history_size:      model.history.size,
-                  trait_trends:      Helpers::Constants::TRAITS.to_h { |t| [t, model.trend(t)] }
+                  trait_trends:      Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAITS.to_h { |t| [t, model.trend(t)] }
                 }
               end
 
               private
+
+              def personality_store
+                Legion::Extensions::Agentic::Self::Personality::Helpers::PersonalityStore.standalone
+              end
 
               def interpret_compatibility(score)
                 return :unknown unless score.is_a?(Numeric)

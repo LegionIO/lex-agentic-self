@@ -30,8 +30,9 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 | `Self::DefaultModeNetwork` | DMN analog — active during self-referential processing |
 | `Self::RelationshipArc` | Tracks relationship milestones and bond progression with other agents; stamps NarrativeIdentity episodes on milestone events |
 
-Reflection sends one service request per model-assisted reflection and reads
-the resulting message. An unavailable model, an empty answer or a provider
+Reflection and SelfTalk each make a single `Legion::LLM.chat` request for an
+assisted operation. The reflection helper accepts a `prompt:` keyword and reads
+the completed message. An unavailable model, an empty answer or a provider
 failure leaves the mechanical reflection in place.
 
 Dream reflection accepts screened text in `dream_results[:evidence]`. Counts
@@ -68,8 +69,8 @@ Check drift before training on each new sample. Failed or skipped phases and
 missing observations provide no evidence. Drift is descriptive and grants no
 authority. Session reflection uses numeric measurements locally. Session snapshots
 carry a scope digest, bounded histories and model state. The host owns private
-storage, deduplication, revocation and erasure. The unscoped memory bridge remains
-separate from private sessions. Invalid saved state raises
+storage, deduplication, revocation and erasure. The unscoped memory bridge and Mesh personality
+comparisons share the node profile. They cannot read or overwrite private sessions. Invalid saved state raises
 `Legion::Extensions::Agentic::Self::InvalidSnapshot` during session restoration
 and leaves the live session intact.
 
@@ -124,11 +125,27 @@ question earns no grade and is withheld from repetition. Equal scores retain the
 caller's relevance order. The result is a proposal or an abstention with evidence
 IDs and scores. Executive retains ownership of work, withdrawal and authorization.
 
+## Saving relationship arcs
+
+When GAIA is present, each arc belongs to the active agent and one relationship.
+Self uses GAIA’s private tracker API with the `bond` and `relationship_arc` tags
+and the host’s agent and identity digests. A missing scope, a blocked identity
+or a change of active agent prevents export and restoration. A delayed flush
+acknowledgement leaves newer changes pending.
+
+Standalone callers retain the original private record format and supply their
+own store. For node fingerprints, Self uses the local Identity models in
+`legion-data`. Self registers its migration when the host loads the extension. A single
+transaction keeps the dimensions and the format marker consistent. Private
+sessions skip node fingerprint persistence.
+
 ## Learning settings
 
 Set overrides under `extensions.agentic.self`. The same settings apply in the
-host and in standalone sessions. Each operation reads the current settings
-and fills omitted keys from [the extension defaults](lib/legion/extensions/agentic/self/settings.rb).
+host and in standalone sessions. Self registers [the extension defaults](lib/legion/extensions/agentic/self/settings.rb)
+on load, including when a session starts before extension discovery. Each operation
+reads the active profile through the native settings helper. Partial overrides
+survive reload, and parallel requests can use independent overlays.
 The example below requires three independent reports for an inferred need,
 disables the clarification bonus, and shortens the method replay window.
 
@@ -181,17 +198,32 @@ schema and original read limits. Shorter history limits apply on the next write
 to each history. Configuration cannot change owner matching, eligible tick
 fields, receipt validation, rejection handling or private-session model opt-outs.
 
+## Identity maintenance
+
+Move `token_scope`, `rotation_enabled` and `rotation_buffer_days` from
+`identity.entra` to `extensions.agentic.self.identity.entra`. The default token
+scope is `https://graph.microsoft.com/.default`. Rotation starts disabled and
+the warning window defaults to 30 days. A zero-day window is valid. The tenant
+ID stays at `identity.entra.tenant_id`. The optional RBAC provider owns
+`rbac.entra.group_map` and `rbac.entra.default_role`. Without that provider,
+Self uses `standalone_role`, which defaults to `governance-observer`.
+
+The same Self section accepts `orphan_check_interval` and
+`credential_refresh_interval` in positive whole seconds. The identity timers
+skip work while Data is disconnected. Enabling rotation still requires manual
+Graph administration.
+
 ## Actors
 
-- `Self::DefaultModeNetwork::Actors::Idle` — interval actor, activates DMN during idle periods
-- `Self::Identity::Actors::CredentialRefresh` — interval actor, refreshes Entra ID credentials
-- `Self::Identity::Actors::OrphanCheck` — runs every 14400s (4hr), checks for orphaned workers
-- `Self::NarrativeIdentity::Actors::NarrativeDecay` — interval actor, decays narrative identity strength
-- `Self::SelfTalk::Actors::VolumeDecay` — runs every 300s, decays inner voice volumes
+- `Self::DefaultModeNetwork::Actor::Idle` — interval actor, activates DMN during idle periods
+- `Self::Identity::Actor::CredentialRefresh` — checks credentials every six hours by default
+- `Self::Identity::Actor::OrphanCheck` — runs every 14400s (4hr), checks for orphaned workers
+- `Self::NarrativeIdentity::Actor::NarrativeDecay` — interval actor, decays narrative identity strength
+- `Self::SelfTalk::Actor::VolumeDecay` — runs every 300s, decays inner voice volumes
 
 ## Dependencies
 
-Runtime: `legion-cache`, `legion-crypt`, `legion-data`, `legion-json`, `legion-logging`, `legion-settings >= 1.4.5`, `legion-transport`, `faraday ~> 2.0` (for Identity Microsoft Graph API calls).
+Runtime: `legion-cache`, `legion-crypt`, `legion-data >= 1.11.12`, `legion-json`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport`, `faraday ~> 2.0` (for Identity Microsoft Graph API calls).
 
 Initiative selection uses `lex-agentic-affect`, `lex-agentic-learning`,
 `lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.7

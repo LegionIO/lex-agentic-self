@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'legion/extensions/agentic/self/helpers/validation'
 
 module Legion
   module Extensions
@@ -9,10 +9,10 @@ module Legion
         module SelfModel
           module Runners
             module SelfModel
-              include Helpers::Constants
-              include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
+              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
+                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
-              def add_self_capability(name:, domain: :general, competence: Legion::Extensions::Agentic::Self::Helpers::Policy.competence[:initial], **)
+              def add_self_capability(name:, domain: :general, competence: Legion::Extensions::Agentic::Self.settings[:competence][:initial], **)
                 cap = model.add_capability(name: name, domain: domain, competence: competence)
                 return { success: false, reason: :limit_reached } unless cap
 
@@ -73,7 +73,7 @@ module Legion
               private
 
               def model
-                @model ||= Helpers::SelfModel.new
+                @model ||= Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel.new
               end
             end
           end

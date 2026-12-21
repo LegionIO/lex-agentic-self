@@ -208,8 +208,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel 
   end
 
   describe '#overall_confidence' do
-    it 'returns DEFAULT_COMPETENCE when no capabilities exist' do
-      expect(sm.overall_confidence).to eq(Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::DEFAULT_COMPETENCE)
+    it 'returns the configured initial competence when no capabilities exist' do
+      expect(sm.overall_confidence).to eq(Legion::Extensions::Agentic::Self.settings[:competence][:initial])
     end
 
     it 'returns average competence across capabilities' do

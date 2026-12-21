@@ -28,11 +28,20 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
     context 'when Legion::LLM raises an error' do
       it 'returns false' do
         llm_double = double('Legion::LLM')
-        allow(llm_double).to receive(:respond_to?).and_raise(StandardError)
+        allow(llm_double).to receive(:started?).and_raise(IOError)
+        expect(described_class).to receive(:handle_exception).with(an_instance_of(IOError), level: :warn, operation: :self_talk_available)
         stub_const('Legion::LLM', llm_double)
         expect(described_class.available?).to be false
       end
     end
+  end
+
+  it 'does not swallow errors in the chat contract' do
+    stub_const('Legion::LLM', Module.new)
+    stub_const('Legion::LLM::LLMError', Class.new(StandardError))
+    allow(Legion::LLM).to receive(:started?).and_return(true)
+    allow(Legion::LLM).to receive(:chat).and_raise(NoMethodError, 'wrong signature')
+    expect { described_class.generate_turn(voice_type: :critic, topic: 'test', prior_turns: []) }.to raise_error(NoMethodError)
   end
 
   describe '.generate_turn' do
@@ -45,12 +54,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
     context 'when LLM returns a valid formatted response' do
       it 'returns content and position hash' do
-        response_double = double('response', content: "POSITION: oppose\nCONTENT: The risks outweigh the benefits here.")
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
+        response_double = double('response', message: { content: "POSITION: oppose\nCONTENT: The risks outweigh the benefits here." })
         llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
+        expect(llm_double).to receive(:chat).once.with(hash_including(
+                                                         message: a_kind_of(String), system: described_class::SYSTEM_PROMPT, debate: false, tools: [],
+                                                         tool_choice: { mode: :none }, caller: hash_including(mode: :self_talk, phase: 'self_talk')
+                                                       )).and_return(response_double)
         stub_const('Legion::LLM', llm_double)
 
         result = described_class.generate_turn(
@@ -67,12 +76,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
     context 'when LLM returns a support position' do
       it 'parses support correctly' do
-        response_double = double('response', content: "POSITION: support\nCONTENT: I think we should go forward.")
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
+        response_double = double('response', message: { content: "POSITION: support\nCONTENT: I think we should go forward." })
         llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
+        expect(llm_double).to receive(:chat).once.with(hash_including(
+                                                         message: a_kind_of(String), system: described_class::SYSTEM_PROMPT, debate: false, tools: [],
+                                                         tool_choice: { mode: :none }, caller: hash_including(mode: :self_talk, phase: 'self_talk')
+                                                       )).and_return(response_double)
         stub_const('Legion::LLM', llm_double)
 
         result = described_class.generate_turn(
@@ -87,12 +96,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
     context 'when LLM returns unparseable response' do
       it 'returns nil' do
-        response_double = double('response', content: 'This is not formatted correctly.')
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
+        response_double = double('response', message: { content: 'This is not formatted correctly.' })
         llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
+        expect(llm_double).to receive(:chat).once.with(hash_including(
+                                                         message: a_kind_of(String), system: described_class::SYSTEM_PROMPT, debate: false, tools: [],
+                                                         tool_choice: { mode: :none }, caller: hash_including(mode: :self_talk, phase: 'self_talk')
+                                                       )).and_return(response_double)
         stub_const('Legion::LLM', llm_double)
 
         result = described_class.generate_turn(
@@ -107,11 +116,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
     context 'when LLM returns nil' do
       it 'returns nil' do
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(nil)
         llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
+        expect(llm_double).to receive(:chat).once.with(hash_including(
+                                                         message: a_kind_of(String), system: described_class::SYSTEM_PROMPT, debate: false, tools: [],
+                                                         tool_choice: { mode: :none }, caller: hash_including(mode: :self_talk, phase: 'self_talk')
+                                                       )).and_return(nil)
         stub_const('Legion::LLM', llm_double)
 
         result = described_class.generate_turn(voice_type: :analyst, topic: 'test', prior_turns: [])
@@ -121,13 +130,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
     context 'when an error occurs' do
       it 'returns nil and logs a warning' do
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_raise(StandardError, 'timeout')
-        stub_const('Legion::LLM', llm_double)
-
-        logger = double('log')
-        allow(described_class).to receive(:log).and_return(logger)
-        expect(logger).to receive(:warn).with(/self_talk:llm.*generate_turn failed/)
+        stub_const('Legion::LLM', Module.new)
+        stub_const('Legion::LLM::LLMError', Class.new(StandardError))
+        allow(Legion::LLM).to receive(:started?).and_return(true)
+        allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'timeout')
+        expect(described_class).to receive(:handle_exception).with(an_instance_of(IOError), level: :warn, operation: :generate_turn)
         result = described_class.generate_turn(voice_type: :critic, topic: 'test', prior_turns: [])
         expect(result).to be_nil
       end
@@ -145,13 +152,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
     context 'when LLM returns a valid formatted response' do
       it 'returns summary and recommendation hash' do
-        response_double = double('response',
-                                 content: "RECOMMENDATION: abstain\nSUMMARY: The dialogue was split. A smaller scope was suggested.")
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
+        response_double = double('response', message: { content: "RECOMMENDATION: abstain\nSUMMARY: The dialogue was split. A smaller scope was suggested." })
         llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
+        expect(llm_double).to receive(:chat).once.with(hash_including(
+                                                         message: a_kind_of(String), system: described_class::SYSTEM_PROMPT, debate: false, tools: [],
+                                                         tool_choice: { mode: :none }, caller: hash_including(mode: :self_talk, phase: 'self_talk')
+                                                       )).and_return(response_double)
         stub_const('Legion::LLM', llm_double)
 
         result = described_class.summarize_dialogue(topic: 'Should we proceed?', turns: turns)
@@ -164,13 +170,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
     context 'when LLM returns a support recommendation' do
       it 'parses support correctly' do
-        response_double = double('response',
-                                 content: "RECOMMENDATION: support\nSUMMARY: The group agreed to move forward.")
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
+        response_double = double('response', message: { content: "RECOMMENDATION: support\nSUMMARY: The group agreed to move forward." })
         llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
+        expect(llm_double).to receive(:chat).once.with(hash_including(
+                                                         message: a_kind_of(String), system: described_class::SYSTEM_PROMPT, debate: false, tools: [],
+                                                         tool_choice: { mode: :none }, caller: hash_including(mode: :self_talk, phase: 'self_talk')
+                                                       )).and_return(response_double)
         stub_const('Legion::LLM', llm_double)
 
         result = described_class.summarize_dialogue(topic: 'test', turns: [])
@@ -180,12 +185,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
     context 'when LLM returns unparseable response' do
       it 'returns nil' do
-        response_double = double('response', content: 'No clear structure here.')
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
+        response_double = double('response', message: { content: 'No clear structure here.' })
         llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
+        expect(llm_double).to receive(:chat).once.with(hash_including(
+                                                         message: a_kind_of(String), system: described_class::SYSTEM_PROMPT, debate: false, tools: [],
+                                                         tool_choice: { mode: :none }, caller: hash_including(mode: :self_talk, phase: 'self_talk')
+                                                       )).and_return(response_double)
         stub_const('Legion::LLM', llm_double)
 
         result = described_class.summarize_dialogue(topic: 'test', turns: [])
@@ -195,13 +200,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
     context 'when an error occurs' do
       it 'returns nil and logs a warning' do
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_raise(StandardError, 'network error')
-        stub_const('Legion::LLM', llm_double)
-
-        logger = double('log')
-        allow(described_class).to receive(:log).and_return(logger)
-        expect(logger).to receive(:warn).with(/self_talk:llm.*summarize_dialogue failed/)
+        stub_const('Legion::LLM', Module.new)
+        stub_const('Legion::LLM::LLMError', Class.new(StandardError))
+        allow(Legion::LLM).to receive(:started?).and_return(true)
+        allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'network error')
+        expect(described_class).to receive(:handle_exception).with(an_instance_of(IOError), level: :warn, operation: :summarize_dialogue)
         result = described_class.summarize_dialogue(topic: 'test', turns: [])
         expect(result).to be_nil
       end

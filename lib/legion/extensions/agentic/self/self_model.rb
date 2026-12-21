@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-require_relative 'self_model/version'
-require_relative 'self_model/helpers/constants'
-require_relative 'self_model/helpers/capability'
-require_relative 'self_model/helpers/knowledge_domain'
-require_relative 'self_model/helpers/self_model'
-require_relative 'self_model/runners/self_model'
-require_relative 'self_model/client'
+require 'legion/extensions/agentic/self/self_model/version'
+require 'legion/extensions/agentic/self/self_model/helpers/constants'
+require 'legion/extensions/agentic/self/self_model/helpers/capability'
+require 'legion/extensions/agentic/self/self_model/helpers/knowledge_domain'
+require 'legion/extensions/agentic/self/self_model/helpers/self_model'
+require 'legion/extensions/agentic/self/self_model/runners/self_model'
+require 'legion/extensions/agentic/self/self_model/client'
 
 module Legion
   module Extensions

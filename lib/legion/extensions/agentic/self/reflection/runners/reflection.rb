@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'legion/extensions/agentic/self/helpers/validation'
 
 module Legion
   module Extensions
@@ -140,7 +140,7 @@ module Legion
               end
 
               def reflection_store
-                @reflection_store ||= Helpers::ReflectionStore.new
+                @reflection_store ||= Legion::Extensions::Agentic::Self::Reflection::Helpers::ReflectionStore.new
               end
 
               def format_reflection(reflection)
@@ -176,7 +176,9 @@ module Legion
                 curiosity = tick_results[:working_memory_integration]
                 return unless curiosity.is_a?(Hash) && curiosity[:curiosity_intensity].is_a?(Numeric)
 
-                penalty = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:curiosity_penalty]
+                limits = Legion::Extensions::Agentic::Self.settings[:reflection]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.reflection!(values: limits)
+                penalty = limits[:curiosity_penalty]
                 score = 1.0 - ([curiosity[:curiosity_intensity], 1.0].min * penalty)
                 reflection_store.update_category_score(:curiosity_effectiveness, score)
               end
@@ -202,7 +204,7 @@ module Legion
                 budget = tick_results[:budget]
                 return unless elapsed.is_a?(Numeric) && budget.is_a?(Numeric) && budget.positive?
 
-                utilization = elapsed / budget
+                utilization = elapsed.fdiv(budget)
                 reflection_store.update_category_score(:cognitive_load, [1.0 - utilization, 0.0].max)
               end
 
@@ -218,7 +220,9 @@ module Legion
                 return unless state.is_a?(Hash) && state[:mode_transitions].is_a?(Numeric)
 
                 transitions = state[:mode_transitions].to_f
-                threshold = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:mode_oscillation]
+                limits = Legion::Extensions::Agentic::Self.settings[:reflection]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.reflection!(values: limits)
+                threshold = limits[:mode_oscillation]
                 reflection_store.update_category_score(:mode_patterns, [1.0 - (transitions / threshold), 0.0].max)
               end
             end

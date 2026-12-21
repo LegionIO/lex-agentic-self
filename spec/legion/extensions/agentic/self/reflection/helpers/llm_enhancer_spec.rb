@@ -17,16 +17,23 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
                                                                        requested_by: hash_including(type: :service, credential: :internal))
                                               )).and_return(response)
 
-      expect(enhancer_mod.enhance('reflect on this')).to eq('reflected')
+      expect(enhancer_mod.enhance(prompt: 'reflect on this')).to eq('reflected')
     end
 
     it 'returns nil when not available' do
       allow(enhancer_mod).to receive(:available?).and_return(false)
-      expect(enhancer_mod.enhance('hello')).to be_nil
+      expect(enhancer_mod.enhance(prompt: 'hello')).to be_nil
     end
 
-    it 'rejects arbitrary extra kwargs instead of forwarding them to LLM' do
-      expect { enhancer_mod.enhance('hello', unexpected: true) }.to raise_error(ArgumentError)
+    it 'accepts extra context but never forwards caller-supplied request options' do
+      stub_const('Legion::LLM', Module.new)
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect(Legion::LLM).to receive(:chat).once do |**request|
+        expect(request).not_to have_key(:unexpected)
+        expect(request).to include(message: 'hello', system: described_class::SYSTEM_PROMPT, tools: [])
+        nil
+      end
+      expect(enhancer_mod.enhance(prompt: 'hello', unexpected: true, system: 'override', tools: ['side effect'])).to be_nil
     end
   end
 

@@ -38,22 +38,24 @@ module Legion
 
         # The old memory bridge has no owner arguments. Keep its standalone
         # clients separate so it can never enumerate or overwrite a private session.
-        @standalone_lock = Mutex.new
-        @personality = Legion::Extensions::Agentic::Self::Personality::Client.new
+        @reflection_lock = Mutex.new
+        @personality = Legion::Extensions::Agentic::Self::Personality::Client.new(
+          personality_store: Legion::Extensions::Agentic::Self::Personality::Helpers::PersonalityStore.standalone
+        )
         @reflection = Legion::Extensions::Agentic::Self::Reflection::Client.new
 
         def self.personality_snapshot(**)
-          @standalone_lock.synchronize { @personality.personality_profile.merge(@personality.personality_store.model.snapshot) }
+          @personality.personality_store.synchronize { @personality.personality_profile.merge(@personality.personality_store.model.snapshot) }
         end
 
         def self.reflection_snapshot(**)
-          @standalone_lock.synchronize { @reflection.reflection_store.snapshot[:entries].reverse }
+          @reflection_lock.synchronize { @reflection.reflection_store.snapshot[:entries].reverse }
         end
 
         def self.restore_personality(data:, **)
           return false unless data.is_a?(Hash) && !data.empty?
 
-          @standalone_lock.synchronize { @personality.personality_store.model.restore(snapshot: data) }
+          @personality.personality_store.synchronize { @personality.personality_store.model.restore(snapshot: data) }
           true
         rescue Legion::Extensions::Agentic::Self::InvalidSnapshot => e
           error = Legion::Extensions::Agentic::Self::InvalidSnapshot.new('Invalid standalone personality snapshot')
@@ -67,7 +69,7 @@ module Legion
           return false unless data.is_a?(Array)
 
           state = { entries: data.reverse, total_generated: data.size, category_scores: {}, metric_history: [] }
-          @standalone_lock.synchronize { @reflection.reflection_store.restore(snapshot: state) }
+          @reflection_lock.synchronize { @reflection.reflection_store.restore(snapshot: state) }
           true
         rescue Legion::Extensions::Agentic::Self::InvalidSnapshot => e
           error = Legion::Extensions::Agentic::Self::InvalidSnapshot.new('Invalid standalone reflections snapshot')

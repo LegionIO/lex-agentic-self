@@ -10,10 +10,10 @@ module Legion
       module Self
         module Identity
           class Client
-            include Runners::Identity
+            include Legion::Extensions::Agentic::Self::Identity::Runners::Identity
 
             def initialize(**)
-              @identity_fingerprint = Helpers::Fingerprint.new
+              @identity_fingerprint = Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint.new
             end
 
             private

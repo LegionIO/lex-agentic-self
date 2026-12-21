@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'monitor'
+require 'legion/extensions/agentic/self/helpers/validation'
+require 'legion/extensions/agentic/self/personality/helpers/trait_model'
 require 'legion/extensions/agentic/self/tick_metrics'
 
 module Legion
@@ -10,28 +12,42 @@ module Legion
         module Personality
           module Helpers
             class PersonalityStore
+              include MonitorMixin
+
               attr_reader :model
 
+              class << self
+                attr_reader :standalone
+              end
+
               def initialize(identity: nil, **)
+                super()
                 @identity = identity
                 @model = Legion::Extensions::Agentic::Self::Personality::Helpers::TraitModel.new
               end
 
+              # Unscoped runners and the memory snapshot share a node store.
+              # Each authenticated session constructs an independent instance.
+              @standalone = new
+
               def update(tick_results:, **)
                 return false unless tick_results.is_a?(Hash)
 
-                scales = Legion::Extensions::Agentic::Self::Helpers::Policy.tick_metrics
+                scales = Legion::Extensions::Agentic::Self.settings[:tick_metrics]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.tick_metrics!(values: scales)
                 metrics = Legion::Extensions::Agentic::Self::TickMetrics.extract(tick_results: tick_results)
-                updated = @model.update(**extract_signals(metrics, scales))
-                partner_signals = extract_partner_signals(tick_results, scales)
-                partner_updated = @model.apply_partner_signals(**partner_signals) unless partner_signals.empty?
-                !updated.nil? || !partner_updated.nil?
+                synchronize do
+                  updated = @model.update(**extract_signals(metrics, scales))
+                  partner_signals = extract_partner_signals(tick_results, scales)
+                  partner_updated = @model.apply_partner_signals(**partner_signals) unless partner_signals.empty?
+                  !updated.nil? || !partner_updated.nil?
+                end
               end
 
               def full_description
                 return 'Personality not yet formed — insufficient observations.' unless @model.formed?
 
-                parts = Constants::TRAITS.filter_map do |trait|
+                parts = Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAITS.filter_map do |trait|
                   @model.describe(trait)
                 end
                 "#{parts.join('. ')}."
@@ -40,13 +56,15 @@ module Legion
               def compatibility_score(other_profile)
                 return nil unless other_profile.is_a?(Hash)
 
-                diffs = Constants::TRAITS.map do |trait|
-                  mine = @model.trait(trait) || 0.5
-                  theirs = other_profile[trait] || 0.5
-                  (mine - theirs).abs
+                synchronize do
+                  diffs = Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAITS.map do |trait|
+                    mine = @model.trait(trait) || 0.5
+                    theirs = other_profile[trait] || 0.5
+                    (mine - theirs).abs
+                  end
+                  avg_diff = diffs.sum / diffs.size.to_f
+                  (1.0 - avg_diff).round(3)
                 end
-                avg_diff = diffs.sum / diffs.size.to_f
-                (1.0 - avg_diff).round(3)
               end
 
               private

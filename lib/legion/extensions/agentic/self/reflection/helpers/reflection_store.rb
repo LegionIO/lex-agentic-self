@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/policy'
+require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/snapshot_fields'
 
 module Legion
@@ -21,7 +21,9 @@ module Legion
 
               # Only these two measurements are consumed by the trend monitors.
               def record_metrics(tick_results:, **)
-                limit = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:metric_window_size]
+                limits = Legion::Extensions::Agentic::Self.settings[:reflection]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.reflection!(values: limits)
+                limit = limits[:metric_window_size]
                 @metric_history << trend_metrics(tick_results)
                 @metric_history.shift(@metric_history.size - limit) if @metric_history.size > limit
               end
@@ -63,7 +65,9 @@ module Legion
               end
 
               def store(reflection)
-                limit = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:max_reflections]
+                limits = Legion::Extensions::Agentic::Self.settings[:reflection]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.reflection!(values: limits)
+                limit = limits[:max_reflections]
                 (@reflections.size + 1 - limit).times { prune_oldest }
                 @reflections[reflection[:reflection_id]] = reflection
                 @total_generated += 1
@@ -121,7 +125,9 @@ module Legion
               end
 
               def cognitive_health
-                weights = Legion::Extensions::Agentic::Self::Helpers::Policy.reflection[:health_weights]
+                limits = Legion::Extensions::Agentic::Self.settings[:reflection]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.reflection!(values: limits)
+                weights = limits[:health_weights]
                 total_weight = weights.values.sum
                 weighted_sum = weights.sum do |cat, weight|
                   @category_scores[cat] * weight

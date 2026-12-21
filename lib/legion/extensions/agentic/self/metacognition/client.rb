@@ -12,12 +12,12 @@ module Legion
       module Self
         module Metacognition
           class Client
-            include Runners::Metacognition
+            include Legion::Extensions::Agentic::Self::Metacognition::Runners::Metacognition
 
             attr_reader :snapshot_store
 
             def initialize(snapshot_store: nil, **)
-              @snapshot_store = snapshot_store || Helpers::SnapshotStore.new
+              @snapshot_store = snapshot_store || Legion::Extensions::Agentic::Self::Metacognition::Helpers::SnapshotStore.new
             end
           end
         end

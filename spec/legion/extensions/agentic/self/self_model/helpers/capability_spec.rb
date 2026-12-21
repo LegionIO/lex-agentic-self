@@ -27,12 +27,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfModel::Helpers::Capability
 
     it 'clamps competence to floor' do
       c = described_class.new(id: :x, name: 'x', competence: -1.0)
-      expect(c.competence).to eq(Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::COMPETENCE_FLOOR)
+      expect(c.competence).to eq(Legion::Extensions::Agentic::Self.settings[:competence][:floor])
     end
 
     it 'clamps competence to ceiling' do
       c = described_class.new(id: :x, name: 'x', competence: 2.0)
-      expect(c.competence).to eq(Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::COMPETENCE_CEILING)
+      expect(c.competence).to eq(Legion::Extensions::Agentic::Self.settings[:competence][:ceiling])
     end
 
     it 'sets initial state based on competence' do
@@ -81,7 +81,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfModel::Helpers::Capability
     it 'keeps competence within floor/ceiling' do
       low_cap = described_class.new(id: :x, name: 'x', competence: 0.06)
       20.times { low_cap.record_attempt(predicted_success: false, actual_success: false) }
-      expect(low_cap.competence).to be >= Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::COMPETENCE_FLOOR
+      expect(low_cap.competence).to be >= Legion::Extensions::Agentic::Self.settings[:competence][:floor]
     end
   end
 

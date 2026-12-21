@@ -1,26 +1,13 @@
 # frozen_string_literal: true
 
-# Stub the framework actor base class since legionio gem is not available in test
-module Legion
-  module Extensions
-    module Actors
-      class Every # rubocop:disable Lint/EmptyClass
-      end
-    end
-  end
-end
-
-# Intercept the require in the actor file so it doesn't fail
-$LOADED_FEATURES << 'legion/extensions/actors/every'
-
 require 'legion/extensions/agentic/self/identity/actors/orphan_check'
 
 RSpec.describe Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck do
   subject(:actor) { described_class.new }
 
-  describe 'ORPHAN_CHECK_INTERVAL' do
+  describe 'the default interval' do
     it 'is 14400 seconds (4 hours)' do
-      expect(described_class::ORPHAN_CHECK_INTERVAL).to eq(14_400)
+      expect(Legion::Extensions::Agentic::Self.default_settings[:identity][:entra][:orphan_check_interval]).to eq(14_400)
     end
   end
 
@@ -37,8 +24,20 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck d
   end
 
   describe '#time' do
-    it 'returns 14400 seconds using the constant' do
-      expect(actor.time).to eq(Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck::ORPHAN_CHECK_INTERVAL)
+    it 'reads both intervals from the owning extension without sharing an actor namespace' do
+      refresh = Legion::Extensions::Agentic::Self::Identity::Actor::CredentialRefresh.new
+      expect(refresh.time).to eq(21_600)
+      intervals = { orphan_check_interval: 120, credential_refresh_interval: 60 }
+      Legion::Settings.with_overlay(extensions: { agentic: { self: { identity: { entra: intervals } } } }) do
+        expect(actor.time).to eq(120)
+        expect(refresh.time).to eq(60)
+      end
+    end
+
+    it 'rejects a nonpositive interval' do
+      Legion::Settings.with_overlay(extensions: { agentic: { self: { identity: { entra: { orphan_check_interval: 0 } } } } }) do
+        expect { actor.time }.to raise_error(ArgumentError)
+      end
     end
 
     it 'returns 14400' do
@@ -64,41 +63,35 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck d
     end
   end
 
-  describe '#enabled?' do
-    context 'when Legion::Data is not defined' do
-      it 'returns false' do
-        hide_const('Legion::Data') if defined?(Legion::Data)
-        expect(actor.enabled?).to be_falsey
-      end
-    end
+  [Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck,
+   Legion::Extensions::Agentic::Self::Identity::Actor::CredentialRefresh].each do |actor_type|
+    describe "#{actor_type}#enabled?" do
+      let(:timer) { actor_type.new }
 
-    context 'when Legion::Data is defined and data is connected' do
-      it 'returns truthy' do
-        stub_const('Legion::Data', Module.new)
-        stub_const('Legion::Settings', Class.new)
-        settings_double = { connected: true }
-        allow(Legion::Settings).to receive(:[]).with(:data).and_return(settings_double)
-        expect(actor.enabled?).to be_truthy
+      it 'disables the timer until Data is connected' do
+        Legion::Settings.with_overlay(data: { connected: nil }) { expect(timer.enabled?).to be(false) }
+        Legion::Settings.with_overlay(data: { connected: false }) { expect(timer.enabled?).to be(false) }
+        Legion::Settings.with_overlay(data: { connected: true }) { expect(timer.enabled?).to be(true) }
       end
-    end
 
-    context 'when Legion::Data is defined but connected is false' do
-      it 'returns false' do
-        stub_const('Legion::Data', Module.new)
-        stub_const('Legion::Settings', Class.new)
-        settings_double = { connected: false }
-        allow(Legion::Settings).to receive(:[]).with(:data).and_return(settings_double)
-        expect(actor.enabled?).to be false
+      it 'reports operational failures and skips work' do
+        allow(timer).to receive(:data_connected?).and_raise(IOError)
+        expect(timer).to receive(:handle_exception).with(an_instance_of(IOError), level: :warn, operation: :identity_actor_enabled)
+        expect(timer.enabled?).to be(false)
       end
-    end
 
-    context 'when Legion::Settings raises an error' do
-      it 'returns false' do
-        stub_const('Legion::Data', Module.new)
-        stub_const('Legion::Settings', Class.new)
-        allow(Legion::Settings).to receive(:[]).with(:data).and_raise(StandardError)
-        allow(actor).to receive(:log).and_return(double('log').as_null_object)
-        expect(actor.enabled?).to be false
+      it 'propagates wiring errors' do
+        allow(timer).to receive(:data_connected?).and_raise(NoMethodError)
+        expect { timer.enabled? }.to raise_error(NoMethodError)
+      end
+
+      it 'selects a callable local maintenance operation that skips work while disconnected' do
+        expect(timer.use_runner?).to be(false)
+        expect(timer.runner_class).to be(Legion::Extensions::Agentic::Self::Identity::Runners::Entra)
+        Legion::Settings.with_overlay(data: { connected: false }) do
+          outcome = timer.runner_class.public_send(timer.runner_function)
+          expect(outcome).to match(a_hash_including(source: :unavailable).or(a_hash_including(error: 'data_unavailable')))
+        end
       end
     end
   end
