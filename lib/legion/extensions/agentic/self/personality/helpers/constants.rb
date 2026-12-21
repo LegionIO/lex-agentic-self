@@ -10,9 +10,6 @@ module Legion
               # The Big Five personality dimensions (OCEAN)
               TRAITS = %i[openness conscientiousness extraversion agreeableness neuroticism].freeze
 
-              # Starting values — neutral personality (0.5 = average on each trait)
-              DEFAULT_TRAIT_VALUE = 0.5
-
               # Maximum trait history entries
               MAX_HISTORY = 200
 

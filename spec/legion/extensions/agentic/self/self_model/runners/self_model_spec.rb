@@ -33,7 +33,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfModel::Runners::SelfModel 
     end
 
     it 'returns failure when limit is reached' do
-      Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_KNOWLEDGE_DOMAINS.times do |i|
+      Legion::Extensions::Agentic::Self.settings[:competence][:max_knowledge_domains].times do |i|
         runner.add_self_knowledge(name: "dom_#{i}")
       end
       result = runner.add_self_knowledge(name: 'overflow')

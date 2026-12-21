@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,14 +9,12 @@ module Legion
         module Identity
           module Helpers
             module TokenCache
-              REFRESH_BUFFER = 300
-
               @mutex = Mutex.new
               @tokens = {}
 
               module_function
 
-              def store(worker_id:, token:, expires_in:)
+              def store(worker_id:, token:, expires_in:, **)
                 @mutex.synchronize do
                   @tokens[worker_id] = {
                     access_token: token,
@@ -24,7 +24,7 @@ module Legion
                 end
               end
 
-              def fetch(worker_id:)
+              def fetch(worker_id:, **)
                 @mutex.synchronize do
                   entry = @tokens[worker_id]
                   return nil unless entry
@@ -34,7 +34,9 @@ module Legion
                 end
               end
 
-              def approaching_expiry?(worker_id:, buffer: REFRESH_BUFFER)
+              def approaching_expiry?(worker_id:, buffer: Legion::Extensions::Agentic::Self.settings[:identity][:entra][:token_refresh_buffer], **)
+                raise ArgumentError, 'invalid token refresh buffer' unless buffer.is_a?(Integer) && buffer >= 0
+
                 @mutex.synchronize do
                   entry = @tokens[worker_id]
                   return true unless entry
@@ -43,7 +45,7 @@ module Legion
                 end
               end
 
-              def clear(worker_id:)
+              def clear(worker_id:, **)
                 @mutex.synchronize { @tokens.delete(worker_id) }
               end
 

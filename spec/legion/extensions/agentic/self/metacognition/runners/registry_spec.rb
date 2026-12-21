@@ -21,10 +21,13 @@ RSpec.describe Legion::Extensions::Agentic::Self::Metacognition::Runners::Regist
     allow(Sequel::Model).to receive(:db).and_return(database)
     require 'legion/data/models/extension_registry'
 
-    Legion::Settings.with_overlay(data: { connected: true }) do
+    metacognition = { initial_health_score: 0.45, health_thresholds: { fair: 0.5 } }
+    Legion::Settings.with_overlay(data: { connected: true }, extensions: { agentic: { self: { metacognition: metacognition } } }) do
       expect(runner.register_extension(**base_args)).to include(success: true)
       expect(Legion::Data::Model::ExtensionRegistry.first(name: 'lex-memory').module_name).to eq('Memory')
-      expect(runner.extension_status(name: 'lex-memory')[:extension]).to include(name: 'lex-memory')
+      expect(runner.extension_status(name: 'lex-memory')[:extension]).to include(name: 'lex-memory', health_score: 0.45)
+      expect(runner.degraded_extensions[:count]).to eq(1)
+      expect(runner.degraded_extensions(threshold: 0.0)[:count]).to eq(0)
       expect(runner.update_extension(name: 'lex-memory', attrs: { health_score: 0.1, status: 'degraded' })[:extension])
         .to include(health_score: 0.1, status: 'degraded')
       expect(runner.list_extensions(category: :memory, status: :degraded)[:extensions]).to include(a_hash_including(name: 'lex-memory'))

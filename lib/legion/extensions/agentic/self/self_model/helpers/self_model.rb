@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/self/helpers/validation'
+require 'legion/extensions/agentic/self/self_model/helpers/capability'
+require 'legion/extensions/agentic/self/self_model/helpers/knowledge_domain'
 
 module Legion
   module Extensions
@@ -62,8 +64,11 @@ module Legion
                 cap
               end
 
-              def add_knowledge_domain(name:, depth: 0.0, breadth: 0.0, **)
-                return nil if @knowledge_domains.size >= Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_KNOWLEDGE_DOMAINS
+              def add_knowledge_domain(name:, depth: Legion::Extensions::Agentic::Self.settings[:competence][:initial_depth],
+                                       breadth: Legion::Extensions::Agentic::Self.settings[:competence][:initial_breadth], **)
+                rules = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
+                return nil if @knowledge_domains.size >= rules[:max_knowledge_domains]
 
                 @dom_counter += 1
                 dom_id = :"dom_#{@dom_counter}"
@@ -111,11 +116,15 @@ module Legion
               end
 
               def strengths
-                @capabilities.values.select { |c| c.competence > 0.7 }
+                rules = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
+                @capabilities.values.select { |c| c.competence > rules[:confidence_thresholds][:high] }
               end
 
               def weaknesses
-                @capabilities.values.select { |c| c.competence < 0.3 }
+                rules = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
+                @capabilities.values.select { |c| c.competence < rules[:confidence_thresholds][:low] }
               end
 
               def blind_spots
@@ -130,17 +139,19 @@ module Legion
                 mean_error = errors.sum / errors.size.to_f
                 calibrated_count = caps.count(&:calibrated?)
 
-                label = Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::CALIBRATION_LABELS.each do |lbl, threshold|
-                  break lbl if mean_error <= threshold
-                end
-                label = :uncalibrated unless label.is_a?(Symbol)
+                rules = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
+                labels = Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::CALIBRATION_LABELS
+                label = labels.find { |name| name == :uncalibrated || mean_error <= rules[:calibration_thresholds][name] }
 
                 { label: label, mean_error: mean_error.round(4), calibrated_count: calibrated_count,
                   total: caps.size }
               end
 
               def knowledge_gaps
-                @knowledge_domains.values.select { |d| d.depth < 0.3 }
+                rules = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
+                @knowledge_domains.values.select { |d| d.depth < rules[:knowledge_gap_threshold] }
               end
 
               def can_do?(capability_name)
@@ -154,7 +165,9 @@ module Legion
                 dom = @knowledge_domains.values.find { |d| d.name == domain_name }
                 return false unless dom
 
-                dom.confidence >= 0.5
+                rules = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
+                dom.confidence >= rules[:knowledge_thresholds][:familiar]
               end
 
               def overall_confidence

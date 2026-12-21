@@ -90,13 +90,16 @@ module Legion
               def interpret_compatibility(score)
                 return :unknown unless score.is_a?(Numeric)
 
-                if score >= 0.85
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
+                thresholds = limits[:compatibility_thresholds]
+                if score >= thresholds[:highly_compatible]
                   :highly_compatible
-                elsif score >= 0.7
+                elsif score >= thresholds[:compatible]
                   :compatible
-                elsif score >= 0.5
+                elsif score >= thresholds[:neutral]
                   :neutral
-                elsif score >= 0.3
+                elsif score >= thresholds[:divergent]
                   :divergent
                 else
                   :incompatible

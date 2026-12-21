@@ -9,7 +9,7 @@ module Legion
         module SelfModel
           module Helpers
             class Capability
-              attr_reader :id, :name, :domain, :competence, :attempts, :successes, :state, :calibration_error
+              attr_reader :id, :name, :domain, :competence, :attempts, :successes, :calibration_error
 
               def initialize(id:, name:, domain: :general, competence: Legion::Extensions::Agentic::Self.settings[:competence][:initial], **)
                 rules = Legion::Extensions::Agentic::Self.settings[:competence]
@@ -21,7 +21,6 @@ module Legion
                 @attempts          = 0
                 @successes         = 0
                 @calibration_error = 0.0
-                @state             = compute_state(rules)
               end
 
               def record_attempt(predicted_success:, actual_success:, **)
@@ -40,14 +39,20 @@ module Legion
 
                 @competence += alpha * (outcome - @competence)
                 @competence = @competence.clamp(rules[:floor], rules[:ceiling])
-                @state = compute_state(rules)
+                compute_state(rules)
+              end
+
+              def state(**)
+                rules = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
+                compute_state(rules)
               end
 
               def competence_label
-                Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::CONFIDENCE_LABELS.each do |range, lbl|
-                  return lbl if range.cover?(@competence)
-                end
-                :very_low
+                rules = Legion::Extensions::Agentic::Self.settings[:competence]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
+                levels = Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::CONFIDENCE_LABELS
+                levels.reverse_each.find { |level| level == :very_low || @competence >= rules[:confidence_thresholds][level] }
               end
 
               def calibrated?
@@ -69,7 +74,7 @@ module Legion
                   domain:            @domain,
                   competence:        @competence.round(4),
                   competence_label:  competence_label,
-                  state:             @state,
+                  state:             state,
                   attempts:          @attempts,
                   successes:         @successes,
                   calibration_error: @calibration_error.round(4),
@@ -90,15 +95,8 @@ module Legion
               end
 
               def compute_state(rules)
-                if @competence < rules[:developing_at]
-                  :unknown
-                elsif @competence < rules[:competent_at]
-                  :developing
-                elsif @competence < rules[:expert_at]
-                  :competent
-                else
-                  :expert
-                end
+                levels = Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::CAPABILITY_STATES
+                levels.reverse_each.find { |level| level == :unknown || @competence >= rules[:"#{level}_at"] }
               end
             end
           end

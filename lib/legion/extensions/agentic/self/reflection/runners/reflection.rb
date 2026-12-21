@@ -82,7 +82,7 @@ module Legion
                 }
               end
 
-              def recent_reflections(limit: 10, **)
+              def recent_reflections(limit: Legion::Extensions::Agentic::Self.settings[:reflection][:recent_limit], **)
                 reflections = reflection_store.recent(limit: limit)
                 { reflections: reflections.map { |r| format_reflection(r) } }
               end

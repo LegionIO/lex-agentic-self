@@ -22,16 +22,18 @@ module Legion
               module_function
 
               def new_identity_model(**)
+                limits = Legion::Extensions::Agentic::Self.settings[:identity]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
                 IDENTITY_DIMENSIONS.to_h do |dim|
-                  [dim, { mean: 0.5, variance: 0.1, observations: 0, last_observed: nil }]
+                  [dim, { mean: limits[:initial_mean], variance: limits[:initial_variance], observations: 0, last_observed: nil }]
                 end
               end
 
               def compute_entropy(observations:, model:, **)
-                return 0.5 if observations.empty?
-
                 limits = Legion::Extensions::Agentic::Self.settings[:identity]
                 Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
+                return limits[:empty_entropy] if observations.empty?
+
                 divergences = IDENTITY_DIMENSIONS.filter_map do |dim|
                   obs = observations[dim]
                   next unless obs
@@ -44,7 +46,7 @@ module Legion
                   (obs - baseline[:mean]).abs / sigma
                 end
 
-                return 0.5 if divergences.empty?
+                return limits[:empty_entropy] if divergences.empty?
 
                 raw = divergences.sum / divergences.size
                 clamp(raw / limits[:deviation_scale])

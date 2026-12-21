@@ -15,7 +15,7 @@ module Legion
               def initialize
                 @reflections = {}
                 @total_generated = 0
-                @category_scores = Hash.new(1.0)
+                @category_scores = {}
                 @metric_history = []
               end
 
@@ -50,7 +50,7 @@ module Legion
                 end
 
                 categories = Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::CATEGORIES
-                scores = Hash.new(1.0)
+                scores = {}
                 Legion::Extensions::Agentic::Self::SnapshotFields.object(value: snapshot[:category_scores]).each do |key, score|
                   category = Legion::Extensions::Agentic::Self::SnapshotFields.member(value: key, choices: categories)
                   scores[category] = Legion::Extensions::Agentic::Self::SnapshotFields.unit(value: score)
@@ -78,7 +78,7 @@ module Legion
                 @reflections[reflection_id]
               end
 
-              def recent(limit: 10)
+              def recent(limit: Legion::Extensions::Agentic::Self.settings[:reflection][:recent_limit], **)
                 @reflections.values
                             .sort_by { |r| r[:created_at] }
                             .last(limit)
@@ -130,13 +130,13 @@ module Legion
                 weights = limits[:health_weights]
                 total_weight = weights.values.sum
                 weighted_sum = weights.sum do |cat, weight|
-                  @category_scores[cat] * weight
+                  @category_scores.fetch(cat, limits[:initial_category_score]) * weight
                 end
                 weighted_sum.fdiv(total_weight).round(3)
               end
 
               def category_score(category:, **)
-                @category_scores[category]
+                @category_scores.fetch(category) { Legion::Extensions::Agentic::Self.settings[:reflection][:initial_category_score] }
               end
 
               private

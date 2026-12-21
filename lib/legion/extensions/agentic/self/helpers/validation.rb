@@ -28,6 +28,11 @@ module Legion
 
                 integer!(values, :max_history, 1..Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_HISTORY)
                 integer!(values, :max_methods, 1..Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_CAPABILITIES)
+                integer!(values, :max_knowledge_domains, 0..)
+                fractions!(values, :initial_depth, :initial_breadth, :knowledge_gap_threshold)
+                thresholds!(values, :knowledge_thresholds, :aware, :familiar, :expert)
+                thresholds!(values, :confidence_thresholds, :low, :moderate, :high, :very_high)
+                thresholds!(values, :calibration_thresholds, :excellent, :good, :fair, :poor)
                 fractions!(values, :floor, :initial, :ceiling, :calibration_alpha, :calibration_tolerance, :overconfidence,
                            :developing_at, :competent_at, :expert_at)
                 numeric!(values, :underconfidence, -1.0..0.0)
@@ -43,6 +48,7 @@ module Legion
 
                 integer!(values, :max_history, 1..Legion::Extensions::Agentic::Self::IDENTITY_HISTORY_LIMIT)
                 integer!(values, :trend_window, 2..Legion::Extensions::Agentic::Self::IDENTITY_HISTORY_LIMIT)
+                fractions!(values, :initial_mean, :initial_variance, :empty_entropy)
                 fractions!(values, :observation_alpha, :minimum_sigma, :low_entropy, :high_entropy, :trend_delta)
                 numeric!(values, :deviation_scale, 0.0..)
                 %i[observation_alpha minimum_sigma deviation_scale].each do |key|
@@ -50,6 +56,16 @@ module Legion
                 end
                 ordered!(values, :low_entropy, :high_entropy)
                 milestones!(values, :developing_at, :established_at, :mature_at)
+                nil
+              end
+
+              def metacognition!(values:, **)
+                raise ArgumentError, 'agentic.self.metacognition must be a hash' unless values.is_a?(Hash)
+
+                %i[max_snapshots history_limit health_trend_limit active_drive_limit].each { |key| integer!(values, key, 0..) }
+                numeric!(values, :snapshot_ttl, 0.0..)
+                fractions!(values, :initial_health_score)
+                thresholds!(values, :health_thresholds, :degraded, :fair, :good, :excellent)
                 nil
               end
 
@@ -67,7 +83,8 @@ module Legion
                 integer!(values, :formation_threshold, 1..)
                 integer!(values, :trend_window, 2..Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::MAX_HISTORY)
                 integer!(values, :min_samples, 2..values[:trend_window])
-                fractions!(values, :trait_alpha, :partner_signal_threshold, :low_threshold, :high_threshold, :trend_delta)
+                thresholds!(values, :compatibility_thresholds, :divergent, :neutral, :compatible, :highly_compatible)
+                fractions!(values, :default_trait_value, :trait_alpha, :partner_signal_threshold, :low_threshold, :high_threshold, :trend_delta)
                 ordered!(values, :low_threshold, :high_threshold)
                 numeric!(values, :stability_scale, 0.0..)
                 weights!(values, :signal_weights, Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::SIGNAL_MAP.keys)
@@ -79,6 +96,10 @@ module Legion
                 raise ArgumentError, 'agentic.self.reflection must be a hash' unless values.is_a?(Hash)
 
                 bounded!(values, Legion::Extensions::Agentic::Self::DREAM_BOUNDS, :dream_item_limit, :dream_item_bytes)
+                fractions!(values, :initial_category_score)
+                integer!(values, :recent_limit, 0..)
+                thresholds!(values, :drop_thresholds, :notable, :significant, :critical)
+                weights!(values, :severity_weights, Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::SEVERITIES)
                 window_limit = Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::METRIC_WINDOW_SIZE
                 integer!(values, :max_reflections, 1..Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::MAX_REFLECTIONS)
                 integer!(values, :metric_window_size, 1..window_limit)
@@ -99,11 +120,23 @@ module Legion
 
                 integer!(values, :max_milestones, 1..Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::MAX_MILESTONES)
                 milestones!(values, :developing_at, :established_at, :deepening_at)
-                weights!(values, :health_weights, %i[attachment_strength reciprocity_balance communication_consistency])
+                stages!(values[:chapter_stages])
+                fields = %i[attachment_strength reciprocity_balance communication_consistency]
+                weights!(values, :health_weights, fields)
+                fractions_map!(values, :health_baselines, fields)
                 nil
               end
 
               private
+
+              def stages!(stages)
+                chapters = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::CHAPTERS.drop(1)
+                order = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::BOND_STAGE_ORDER
+                raise ArgumentError, 'invalid chapter_stages' unless stages.is_a?(Hash) && (stages.keys - chapters).empty?
+
+                ranks = chapters.map { |name| order.index { |stage| stage.to_s == stages[name].to_s } }
+                raise ArgumentError, 'invalid bond stage order' unless ranks.none?(&:nil?) && ranks.each_cons(2).all? { |left, right| left <= right }
+              end
 
               def bounded!(values, bounds, *keys)
                 keys.each { |key| integer!(values, key, 1..bounds[key]) }
@@ -138,12 +171,21 @@ module Legion
                 raise ArgumentError, "#{keys.join(', ')} must be strictly increasing"
               end
 
-              def weights!(values, key, expected)
-                weights = values[key]
-                raise ArgumentError, "invalid #{key}" unless weights.is_a?(Hash) && (weights.keys - expected).empty?
+              def fractions_map!(values, key, expected)
+                entries = values[key]
+                raise ArgumentError, "invalid #{key}" unless entries.is_a?(Hash) && (entries.keys - expected).empty?
 
-                fractions!(weights, *expected)
-                raise ArgumentError, "#{key} requires a positive weight" unless weights.values.any?(&:positive?)
+                fractions!(entries, *expected)
+              end
+
+              def thresholds!(values, key, *labels)
+                fractions_map!(values, key, labels)
+                ordered!(values[key], *labels)
+              end
+
+              def weights!(values, key, expected)
+                fractions_map!(values, key, expected)
+                raise ArgumentError, "#{key} requires a positive weight" unless values[key].values.any?(&:positive?)
               end
             end
           end

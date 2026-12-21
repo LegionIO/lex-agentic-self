@@ -56,10 +56,11 @@ module Legion
               def compatibility_score(other_profile)
                 return nil unless other_profile.is_a?(Hash)
 
+                baseline = Legion::Extensions::Agentic::Self.settings[:personality][:default_trait_value]
                 synchronize do
                   diffs = Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAITS.map do |trait|
-                    mine = @model.trait(trait) || 0.5
-                    theirs = other_profile[trait] || 0.5
+                    mine = @model.trait(trait)
+                    theirs = other_profile.fetch(trait, baseline)
                     (mine - theirs).abs
                   end
                   avg_diff = diffs.sum / diffs.size.to_f

@@ -3,6 +3,9 @@
 require 'legion/logging'
 require 'legion/data/settings'
 require 'legion/data/helper'
+require 'legion/extensions/agentic/self/helpers/validation'
+require 'legion/extensions/agentic/self/metacognition/helpers/constants'
+require 'legion/extensions/agentic/self/metacognition/helpers/registry_store'
 
 module Legion
   module Extensions
@@ -83,7 +86,7 @@ module Legion
                 { success: true, distribution: dist, percentages: percentages, total: total }
               end
 
-              def degraded_extensions(threshold: 0.4, **)
+              def degraded_extensions(threshold: Legion::Extensions::Agentic::Self.settings[:metacognition][:health_thresholds][:fair], **)
                 extensions = if data_connected?
                                Legion::Data::Model::ExtensionRegistry.where { health_score < threshold }.all.map(&:values)
                              else
@@ -115,6 +118,8 @@ module Legion
               private
 
               def build_entry(name:, module_name:, category:, **opts)
+                limits = Legion::Extensions::Agentic::Self.settings[:metacognition]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.metacognition!(values: limits)
                 {
                   name:                 name,
                   module_name:          module_name,
@@ -125,6 +130,7 @@ module Legion
                   build_batch:          opts[:build_batch],
                   build_date:           Time.now.utc,
                   status:               'active',
+                  health_score:         limits[:initial_health_score],
                   spec_count:           opts.fetch(:spec_count, 0),
                   spec_pass_count:      opts.fetch(:spec_pass_count, 0)
                 }

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -15,7 +17,7 @@ module Legion
               def register(entry)
                 @mutex.synchronize do
                   now = Time.now.utc
-                  defaults = { invocation_count: 0, health_score: 1.0 }
+                  defaults = { invocation_count: 0, health_score: Legion::Extensions::Agentic::Self.settings[:metacognition][:initial_health_score] }
                   @extensions[entry[:name]] = defaults.merge(entry).merge(created_at: now, updated_at: now)
                 end
               end
@@ -56,7 +58,7 @@ module Legion
                 @mutex.synchronize { @extensions.size }
               end
 
-              def by_health(threshold: 0.4)
+              def by_health(threshold: Legion::Extensions::Agentic::Self.settings[:metacognition][:health_thresholds][:fair], **)
                 @mutex.synchronize do
                   @extensions.values.select { |e| e[:health_score] && e[:health_score] < threshold }.map(&:dup)
                 end

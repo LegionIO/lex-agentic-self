@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/personality/runners/personality'
+
 module Legion
   module Extensions
     module Agentic

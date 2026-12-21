@@ -16,11 +16,7 @@ module Legion
 
               MAX_MILESTONES = 200
 
-              CHAPTER_THRESHOLDS = {
-                developing:  { stage: :forming }.freeze,
-                established: { stage: :established }.freeze,
-                deepening:   { stage: :deep }.freeze
-              }.freeze
+              BOND_STAGE_ORDER = %i[initial forming established deep].freeze
 
               TAG_PREFIX = %w[bond relationship_arc].freeze
               MILESTONE_TAG_PREFIX = %w[bond milestone].freeze

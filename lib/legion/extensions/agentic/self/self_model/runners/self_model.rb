@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/self/helpers/validation'
+require 'legion/extensions/agentic/self/self_model/helpers/self_model'
 
 module Legion
   module Extensions
@@ -19,7 +19,8 @@ module Legion
                 { success: true, capability_id: cap.id, competence: cap.competence.round(4), state: cap.state }
               end
 
-              def add_self_knowledge(name:, depth: 0.0, breadth: 0.0, **)
+              def add_self_knowledge(name:, depth: Legion::Extensions::Agentic::Self.settings[:competence][:initial_depth],
+                                     breadth: Legion::Extensions::Agentic::Self.settings[:competence][:initial_breadth], **)
                 dom = model.add_knowledge_domain(name: name, depth: depth, breadth: breadth)
                 return { success: false, reason: :limit_reached } unless dom
 

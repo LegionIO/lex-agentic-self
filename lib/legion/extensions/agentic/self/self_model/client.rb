@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/self_model/runners/self_model'
+
 module Legion
   module Extensions
     module Agentic

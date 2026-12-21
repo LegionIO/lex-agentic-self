@@ -258,14 +258,17 @@ module Legion
                 tenant_id = Legion::Settings.dig(:identity, :entra, :tenant_id)
                 return { refreshed: false, worker_id: worker_id, error: 'no_tenant_id' } unless tenant_id
 
-                scope = Legion::Extensions::Agentic::Self.settings[:identity][:entra][:token_scope]
+                entra = Legion::Extensions::Agentic::Self.settings[:identity][:entra]
+                ttl = entra[:token_ttl]
+                raise ArgumentError, 'invalid token_ttl' unless ttl.is_a?(Integer) && ttl >= 0
+
                 url = "https://login.microsoftonline.com/#{tenant_id}/oauth2/v2.0/token"
 
                 resp = Faraday.post(url, {
                                       grant_type:    'client_credentials',
                                       client_id:     secret[:client_id] || secret[:entra_app_id],
                                       client_secret: secret[:client_secret],
-                                      scope:         scope
+                                      scope:         entra[:token_scope]
                                     })
 
                 unless resp.success?
@@ -274,7 +277,7 @@ module Legion
                 end
 
                 body = Legion::JSON.load(resp.body)
-                expires_in = body[:expires_in]&.to_i || 3600
+                expires_in = body.fetch(:expires_in, ttl).to_i
                 Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.store(worker_id: worker_id, token: body[:access_token], expires_in: expires_in)
 
                 { refreshed: true, worker_id: worker_id, expires_at: Time.now + expires_in }

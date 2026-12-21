@@ -159,24 +159,52 @@ extensions:
       competence:
         max_history: 80
         calibration_alpha: 0.15
+        max_knowledge_domains: 20
+        confidence_thresholds:
+          high: 0.75
+      metacognition:
+        snapshot_ttl: 0
+        max_snapshots: 10
       tick_metrics:
         mesh_scale: 30
       personality:
+        default_trait_value: 0.45
         signal_weights:
           curiosity_intensity: 0.2
         partner_weights:
           partner_engagement_frequency: 0.1
+      relationship_arc:
+        chapter_stages:
+          developing: established
 ```
 
 | Section | Default behavior and limits |
 | --- | --- |
 | `initiative` | `max_needs` 32, `max_history` 128, `max_options` 16 and `max_support` 64 are ceilings. `min_explicit_support` starts at 1 and `min_inferred_support` at 2. Both can increase up to `max_support`. `clarification_weight` scales Affect's bonus from 0 to 1. |
 | `competence` | Keep up to 200 recent outcomes and 100 method labels. `initial` 0.5 must sit between `floor` 0.05 and `ceiling` 0.99. `calibration_alpha` 0.1 controls the effect of each measured outcome. The state cutoffs are 0.2, 0.5 and 0.8. |
-| `identity` | `observation_alpha` 0.1 updates the measured baseline. Entropy uses `minimum_sigma` 0.1 and `deviation_scale` 3.0. `low_entropy` 0.2 and `high_entropy` 0.7 define the normal range. Maturity changes at 10, 100 and 1,000 observations. |
+| `identity` | New dimensions use `initial_mean` 0.5 and `initial_variance` 0.1. `empty_entropy` is 0.5. `observation_alpha` 0.1 updates the measured baseline. Entropy uses `minimum_sigma` 0.1 and `deviation_scale` 3.0. `low_entropy` 0.2 and `high_entropy` 0.7 define the normal range. Maturity changes at 10, 100 and 1,000 observations. |
+| `metacognition` | `max_snapshots` 50, `snapshot_ttl` 30 seconds, `history_limit` 10, `health_trend_limit` 20 and `active_drive_limit` 3. Registry entries start at `initial_health_score` 1.0. Scores below `health_thresholds.fair` 0.4 count as degraded. |
 | `tick_metrics` | Counts reach a full signal at 10 novel items, 20 mesh messages, 10 empathy models or 5 conflicts. `partner_message_minimum` defaults to 1. |
-| `personality` | `trait_alpha` 0.02 controls smoothing. `formation_threshold` defaults to 100 observations. `signal_weights` and `partner_weights` accept only known signal names. Partner measurements must exceed `partner_signal_threshold` 0.3. |
-| `reflection` | Monitor cutoffs and `health_weights` control local reflection and health. Keep at most 100 reflections and 20 measurements. `trend_samples` defaults to 5. |
-| `relationship_arc` | Use relative `health_weights`, up to 200 milestones and chapter thresholds of 3, 10 and 25 milestones. Each chapter still requires its original bond stage. |
+| `personality` | `default_trait_value` 0.5 seeds new profiles and supplies missing comparison traits. `compatibility_thresholds` controls the comparison label. `trait_alpha` 0.02 controls smoothing. `formation_threshold` defaults to 100 observations. `signal_weights` and `partner_weights` accept only known signal names. Partner measurements must exceed `partner_signal_threshold` 0.3. |
+| `reflection` | `initial_category_score` 1.0 applies to unmeasured categories. `drop_thresholds` and `severity_weights` control severity. `recent_limit` defaults to 10 items. Monitor cutoffs and `health_weights` control local reflection and health. Keep at most 100 reflections and 20 measurements. `trend_samples` defaults to 5. |
+| `relationship_arc` | Use relative `health_weights`, up to 200 milestones and chapter thresholds of 3, 10 and 25 milestones. The default `chapter_stages` are forming, established and deep. `health_baselines` supply missing measurements. |
+
+In `competence`, `confidence_thresholds` sets the low, moderate, high and very high
+cutoffs for both capabilities and knowledge domains. Strengths exceed the high
+cutoff and weaknesses fall below the low cutoff. `calibration_thresholds` sets
+the maximum mean error for excellent, good, fair and poor calibration. Updated
+bands reclassify measured evidence immediately.
+
+`max_knowledge_domains` defaults to 50. `initial_depth` and `initial_breadth` start
+at zero. `knowledge_thresholds` controls transitions to aware, familiar and expert
+at 0.2, 0.5 and 0.8 respectively. The familiar threshold also determines whether
+the agent knows the domain. `knowledge_gap_threshold` marks depths below 0.3 by
+default. Lowering the capacity preserves existing domains.
+
+Each relationship chapter requires both its milestone count and its bond stage.
+Stage requirements must follow the order initial, forming, established and deep.
+Adjacent chapters may require the same stage. A higher requirement leaves an
+already reached chapter intact.
 
 [Self’s settings file](lib/legion/extensions/agentic/self/settings.rb) defines the default
 weights. Signal names, trait directions and snapshot limits stay fixed. For each trait,
@@ -189,7 +217,10 @@ in extraversion when it is the only signal for that trait. Earlier observations 
 their recorded values. Reflection and relationship health use relative weights
 normalized by their sum.
 
-Counts and window sizes must be positive integers. Fractional weights must be
+Zero disables new knowledge domains, metacognitive snapshot retention or a
+result list when applied to its respective limit. A zero snapshot lifetime
+forces a fresh introspection. Learning windows require positive integers.
+Fractional weights must be
 finite and between zero and one, with at least one positive entry per group.
 Thresholds must remain ordered. Invalid settings raise `ArgumentError`.
 A tighter limit on initiative history rejects an oversized request in full, so
@@ -207,6 +238,10 @@ the warning window defaults to 30 days. A zero-day window is valid. The tenant
 ID stays at `identity.entra.tenant_id`. The optional RBAC provider owns
 `rbac.entra.group_map` and `rbac.entra.default_role`. Without that provider,
 Self uses `standalone_role`, which defaults to `governance-observer`.
+
+A provider-supplied expiry takes precedence over `token_ttl`, which defaults to
+3,600 seconds when the provider omits the expiry. `token_refresh_buffer` defaults
+to 300 seconds. Set it to zero to refresh only after expiry.
 
 The same Self section accepts `orphan_check_interval` and
 `credential_refresh_interval` in positive whole seconds. The identity timers

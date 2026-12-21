@@ -7,12 +7,6 @@ module Legion
         module Metacognition
           module Helpers
             module Constants
-              # Maximum cached self-model snapshots
-              MAX_SNAPSHOTS = 50
-
-              # How long a self-model snapshot is considered fresh (seconds)
-              SNAPSHOT_TTL = 30
-
               # Subsystems the self-model introspects
               SUBSYSTEMS = %i[
                 tick cortex memory emotion prediction identity
@@ -360,14 +354,7 @@ module Legion
                 CognitiveGarden:               :cognition
               }.freeze
 
-              # Subsystem health labels
-              HEALTH_LABELS = {
-                (0.8..)     => :excellent,
-                (0.6...0.8) => :good,
-                (0.4...0.6) => :fair,
-                (0.2...0.4) => :degraded,
-                (..0.2)     => :critical
-              }.freeze
+              HEALTH_LABELS = %i[critical degraded fair good excellent].freeze
             end
           end
         end

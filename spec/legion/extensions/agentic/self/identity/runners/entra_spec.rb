@@ -227,6 +227,20 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
       end
     end
 
+    it 'honors a zero refresh buffer and respects the provider lifetime over the configured default' do
+      missing = instance_double(Faraday::Response, success?: true, body: Legion::JSON.dump({ access_token: 'synthetic' }))
+      expired = instance_double(Faraday::Response, success?: true, body: Legion::JSON.dump({ access_token: 'synthetic', expires_in: 0 }))
+      expect(Faraday).to receive(:post).twice.and_return(missing, expired)
+      overrides = { agentic: { self: { identity: { entra: { token_ttl: 45, token_refresh_buffer: 0 } } } } }
+      Legion::Settings.with_overlay(extensions: overrides, identity: { entra: { tenant_id: 'test' } }) do
+        result = client.refresh_access_token(worker_id: 'w1')
+        expect(result[:expires_at] - Time.now).to be_within(2).of(45)
+        expect(client.refresh_access_token(worker_id: 'w1')[:source]).to eq(:cache)
+        client.refresh_access_token(worker_id: 'w1', force: true)
+        expect(Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.fetch(worker_id: 'w1')).to be_nil
+      end
+    end
+
     it 'surfaces a malformed helper contract' do
       allow(vault_secrets_mod).to receive(:read_client_secret).and_raise(NoMethodError)
       expect { client.refresh_access_token(worker_id: 'w1') }.to raise_error(NoMethodError)

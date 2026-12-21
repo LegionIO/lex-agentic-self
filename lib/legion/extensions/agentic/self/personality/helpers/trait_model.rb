@@ -12,9 +12,11 @@ module Legion
             class TraitModel
               attr_reader :traits, :observation_count, :history
 
-              def initialize
+              def initialize(**)
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
                 @traits = Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAITS.to_h do |trait|
-                  [trait, Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::DEFAULT_TRAIT_VALUE]
+                  [trait, limits[:default_trait_value]]
                 end
                 @observation_count = 0
                 @history = []
@@ -59,7 +61,9 @@ module Legion
               end
 
               def dominant_trait(**)
-                baseline = Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::DEFAULT_TRAIT_VALUE
+                return if @observation_count.zero? && @history.empty? && @traits.values.uniq.one?
+
+                baseline = Legion::Extensions::Agentic::Self.settings[:personality][:default_trait_value]
                 return if @traits.values.all?(baseline)
 
                 @traits.max_by { |_k, v| (v - baseline).abs }&.first

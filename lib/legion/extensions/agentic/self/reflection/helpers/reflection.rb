@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'securerandom'
+require 'legion/extensions/agentic/self/helpers/validation'
 
 module Legion
   module Extensions
@@ -12,9 +13,13 @@ module Legion
               module_function
 
               def new_reflection(category:, observation:, severity: :notable,
-                                 metrics: {}, recommendation: :no_action)
-                raise ArgumentError, "invalid category: #{category}" unless Constants::CATEGORIES.include?(category)
-                raise ArgumentError, "invalid severity: #{severity}" unless Constants::SEVERITIES.include?(severity)
+                                 metrics: {}, recommendation: :no_action, **)
+                unless Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::CATEGORIES.include?(category)
+                  raise ArgumentError, "invalid category: #{category}"
+                end
+                unless Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::SEVERITIES.include?(severity)
+                  raise ArgumentError, "invalid severity: #{severity}"
+                end
 
                 {
                   reflection_id:  SecureRandom.uuid,
@@ -29,21 +34,18 @@ module Legion
               end
 
               def severity_weight(severity)
-                case severity
-                when :critical    then 1.0
-                when :significant then 0.7
-                when :notable     then 0.4
-                when :trivial     then 0.1
-                else 0.0
-                end
+                return 0.0 unless Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::SEVERITIES.include?(severity)
+
+                limits = Legion::Extensions::Agentic::Self.settings[:reflection]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.reflection!(values: limits)
+                limits[:severity_weights][severity]
               end
 
               def severity_for_drop(drop)
-                if drop >= 0.4 then :critical
-                elsif drop >= 0.25 then :significant
-                elsif drop >= 0.1  then :notable
-                else :trivial
-                end
+                limits = Legion::Extensions::Agentic::Self.settings[:reflection]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.reflection!(values: limits)
+                levels = Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::SEVERITIES
+                levels.reverse_each.find { |level| level == :trivial || drop >= limits[:drop_thresholds][level] }
               end
             end
           end

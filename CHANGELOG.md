@@ -13,6 +13,8 @@
 - Ask for clarification on uncertain inferred needs during imprint or after unexpected negative feedback. Skip rejected approaches and unanswered questions.
 
 ### Changed
+- Use active Self settings for trait and fingerprint priors, compatibility and calibration bands, knowledge retention, chapter stages, metacognitive history, tick reflection severity and token refresh timing. Existing measurements and snapshot bounds are preserved.
+- Reclassify capabilities and knowledge when thresholds change. Load the nested clients independently before host discovery.
 - Register defaults once at load. Nested clients and timers now read the active Self settings through the native extension helper.
 - Move `token_scope`, `rotation_enabled` and `rotation_buffer_days` to `extensions.agentic.self.identity.entra`. The shared tenant and RBAC policy stay with their providers.
 - Read and write fingerprint state through named local Identity models and use the shared extension registry model for metacognition.

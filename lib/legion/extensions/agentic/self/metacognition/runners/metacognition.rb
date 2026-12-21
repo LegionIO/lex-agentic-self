@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -71,7 +73,7 @@ module Legion
                 }
               end
 
-              def health_trend(limit: 20, **)
+              def health_trend(limit: Legion::Extensions::Agentic::Self.settings[:metacognition][:health_trend_limit], **)
                 {
                   trend:     snapshot_store.health_trend(limit: limit),
                   snapshots: snapshot_store.size,

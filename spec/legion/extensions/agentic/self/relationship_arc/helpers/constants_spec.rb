@@ -17,10 +17,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Cons
     end
   end
 
-  describe 'CHAPTER_THRESHOLDS' do
+  describe 'chapter stages' do
     it 'preserves the required bond stages independently of milestone counts' do
-      expect(described_class::CHAPTER_THRESHOLDS).to eq(
-        developing: { stage: :forming }, established: { stage: :established }, deepening: { stage: :deep }
+      expect(described_class::BOND_STAGE_ORDER).to eq(%i[initial forming established deep])
+      expect(Legion::Extensions::Agentic::Self.default_settings[:relationship_arc][:chapter_stages]).to eq(
+        developing: :forming, established: :established, deepening: :deep
       )
     end
   end

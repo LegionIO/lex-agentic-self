@@ -20,9 +20,6 @@ module Legion
 
               attr_reader :agent_id, :current_chapter, :milestones
 
-              BOND_STAGE_ORDER = %i[initial forming established deep].freeze
-              private_constant :BOND_STAGE_ORDER
-
               def initialize(agent_id:, **)
                 @agent_id        = agent_id.to_s.dup.freeze
                 @hosted          = Legion.const_defined?(:Gaia, false)
@@ -55,8 +52,11 @@ module Legion
                 @revision += 1
               end
 
-              def relationship_health(attachment_strength: 0.0, reciprocity_balance: 0.5,
-                                      communication_consistency: 0.5, **)
+              def relationship_health(
+                attachment_strength: Legion::Extensions::Agentic::Self.settings[:relationship_arc][:health_baselines][:attachment_strength],
+                reciprocity_balance: Legion::Extensions::Agentic::Self.settings[:relationship_arc][:health_baselines][:reciprocity_balance],
+                communication_consistency: Legion::Extensions::Agentic::Self.settings[:relationship_arc][:health_baselines][:communication_consistency], **
+              )
                 limits = Legion::Extensions::Agentic::Self.settings[:relationship_arc]
                 Legion::Extensions::Agentic::Self::Helpers::Validation.relationship_arc!(values: limits)
                 w = limits[:health_weights]
@@ -156,14 +156,14 @@ module Legion
               def derive_chapter(bond_stage)
                 limits = Legion::Extensions::Agentic::Self.settings[:relationship_arc]
                 Legion::Extensions::Agentic::Self::Helpers::Validation.relationship_arc!(values: limits)
-                thresholds = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::CHAPTER_THRESHOLDS
-                thresholds.each_key.reverse_each do |chapter|
-                  threshold = thresholds[chapter]
-                  stage_idx = BOND_STAGE_ORDER.index(threshold[:stage]) || 0
-                  current_stage_idx = BOND_STAGE_ORDER.index(bond_stage) || 0
+                order = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::BOND_STAGE_ORDER
+                current = order.index { |stage| stage.to_s == bond_stage.to_s }
+                return :formative unless current
 
-                  return chapter if @milestones.size >= limits[:"#{chapter}_at"] &&
-                                    current_stage_idx >= stage_idx
+                chapters = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::CHAPTERS
+                chapters.drop(1).reverse_each do |chapter|
+                  required = order.index { |stage| stage.to_s == limits[:chapter_stages][chapter].to_s }
+                  return chapter if @milestones.size >= limits[:"#{chapter}_at"] && current >= required
                 end
                 :formative
               end

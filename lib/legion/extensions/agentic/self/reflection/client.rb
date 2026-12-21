@@ -5,6 +5,7 @@ require 'legion/extensions/agentic/self/reflection/helpers/constants'
 require 'legion/extensions/agentic/self/reflection/helpers/reflection'
 require 'legion/extensions/agentic/self/reflection/helpers/reflection_store'
 require 'legion/extensions/agentic/self/reflection/helpers/monitors'
+require 'legion/extensions/agentic/self/reflection/helpers/llm_enhancer'
 require 'legion/extensions/agentic/self/reflection/runners/reflection'
 
 module Legion

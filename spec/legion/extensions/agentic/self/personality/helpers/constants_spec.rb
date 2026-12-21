@@ -14,7 +14,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Personality::Helpers::Constant
   end
 
   it 'has default trait value of 0.5' do
-    expect(described_class::DEFAULT_TRAIT_VALUE).to eq(0.5)
+    expect(defaults[:default_trait_value]).to eq(0.5)
   end
 
   it 'has a very low trait alpha for stability' do

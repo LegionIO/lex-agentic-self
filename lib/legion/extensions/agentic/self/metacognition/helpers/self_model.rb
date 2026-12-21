@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+require 'legion/extensions/agentic/self/helpers/validation'
+require 'legion/extensions/agentic/self/metacognition/helpers/constants'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,13 +11,11 @@ module Legion
         module Metacognition
           module Helpers
             module SelfModel
-              def self.log
-                Legion::Logging
-              end
+              extend Legion::Logging::Helper
 
               module_function
 
-              def build(subsystem_states: {}, tick_results: {})
+              def build(subsystem_states: {}, tick_results: {}, **)
                 loaded = discover_loaded_extensions
                 capabilities = map_capabilities(loaded)
 
@@ -35,25 +37,22 @@ module Legion
                   ns = agentic.const_get(domain, false)
                   ns.is_a?(Module) && ns.const_defined?(ext_sym, false)
                 end
-              rescue StandardError => e
-                log.error "[metacognition] extension_loaded? check failed: #{e.message}"
+              rescue LoadError => e
+                handle_exception(e, level: :warn, operation: :metacognition_extension_loaded)
                 false
               end
 
               def discover_loaded_extensions
-                Constants::EXTENSION_CAPABILITIES.each_with_object({}) do |(ext_sym, _cat), acc|
+                Legion::Extensions::Agentic::Self::Metacognition::Helpers::Constants::EXTENSION_CAPABILITIES.each_with_object({}) do |(ext_sym, _cat), acc|
                   acc[ext_sym] = { loaded: extension_loaded?(ext_sym) }
                 end
-              rescue StandardError => e
-                log.error "[metacognition] discover_loaded_extensions failed: #{e.message}"
-                {}
               end
 
               def map_capabilities(loaded_map)
                 active = loaded_map.select { |_, v| v[:loaded] }
-                grouped = active.keys.group_by { |ext| Constants::EXTENSION_CAPABILITIES[ext] || :unknown }
+                grouped = active.keys.group_by { |ext| Legion::Extensions::Agentic::Self::Metacognition::Helpers::Constants::EXTENSION_CAPABILITIES[ext] || :unknown }
 
-                Constants::CAPABILITY_CATEGORIES.to_h do |cat|
+                Legion::Extensions::Agentic::Self::Metacognition::Helpers::Constants::CAPABILITY_CATEGORIES.to_h do |cat|
                   extensions = grouped[cat] || []
                   [cat, { active: extensions.size.positive?, extensions: extensions }]
                 end
@@ -64,7 +63,7 @@ module Legion
                   framework:  'LegionIO',
                   role:       :cognitive_agent,
                   model:      :brain_modeled,
-                  extensions: Constants::EXTENSION_CAPABILITIES.size
+                  extensions: Legion::Extensions::Agentic::Self::Metacognition::Helpers::Constants::EXTENSION_CAPABILITIES.size
                 }
               end
 
@@ -125,7 +124,9 @@ module Legion
                 volition = tick_results[:action_selection]
                 return [] unless volition.is_a?(Hash) && volition[:intentions].is_a?(Array)
 
-                volition[:intentions].first(3).filter_map { |i| i[:drive] }
+                limits = Legion::Extensions::Agentic::Self.settings[:metacognition]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.metacognition!(values: limits)
+                volition[:intentions].first(limits[:active_drive_limit]).filter_map { |i| i[:drive] }
               end
 
               def extract_attention(tick_results)
@@ -150,12 +151,12 @@ module Legion
               end
 
               def health_label(score)
-                return :unknown unless score.is_a?(Numeric)
+                return :unknown unless score.is_a?(Numeric) && score.real? && score.finite?
 
-                Constants::HEALTH_LABELS.each do |range, label|
-                  return label if range.include?(score)
-                end
-                :unknown
+                limits = Legion::Extensions::Agentic::Self.settings[:metacognition]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.metacognition!(values: limits)
+                labels = Legion::Extensions::Agentic::Self::Metacognition::Helpers::Constants::HEALTH_LABELS
+                labels.reverse_each.find { |label| label == :critical || score >= limits[:health_thresholds][label] }
               end
             end
           end
