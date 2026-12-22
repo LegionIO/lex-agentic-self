@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Self::Metacognition::Helpers::Constants do
-  it 'defines MAX_SNAPSHOTS' do
-    expect(described_class::MAX_SNAPSHOTS).to eq(50)
+  it 'defaults to 50 snapshots' do
+    expect(Legion::Extensions::Agentic::Self.default_settings[:metacognition][:max_snapshots]).to eq(50)
   end
 
-  it 'defines SNAPSHOT_TTL' do
-    expect(described_class::SNAPSHOT_TTL).to eq(30)
+  it 'uses a 30-second snapshot lifetime by default' do
+    expect(Legion::Extensions::Agentic::Self.default_settings[:metacognition][:snapshot_ttl]).to eq(30)
   end
 
   it 'defines SUBSYSTEMS as frozen array' do
@@ -26,6 +26,6 @@ RSpec.describe Legion::Extensions::Agentic::Self::Metacognition::Helpers::Consta
 
   it 'defines HEALTH_LABELS for full range' do
     labels = described_class::HEALTH_LABELS
-    expect(labels.size).to eq(5)
+    expect(labels).to eq(%i[critical degraded fair good excellent])
   end
 end

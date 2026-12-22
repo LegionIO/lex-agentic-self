@@ -20,7 +20,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Metacognition::Helpers::Snapsh
       expect(store.size).to eq(1)
     end
 
-    it 'caps at MAX_SNAPSHOTS' do
+    it 'caps at the configured snapshot limit' do
       55.times { |i| store.store(model.merge(assembled_at: Time.now.utc + i)) }
       expect(store.size).to eq(50)
     end

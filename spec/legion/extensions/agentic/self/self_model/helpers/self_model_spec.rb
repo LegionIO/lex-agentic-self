@@ -57,7 +57,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel 
     end
 
     it 'returns nil at capacity limit' do
-      Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_KNOWLEDGE_DOMAINS.times do |i|
+      Legion::Extensions::Agentic::Self.settings[:competence][:max_knowledge_domains].times do |i|
         sm.add_knowledge_domain(name: "dom_#{i}")
       end
       expect(sm.add_knowledge_domain(name: 'overflow')).to be_nil
@@ -208,8 +208,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel 
   end
 
   describe '#overall_confidence' do
-    it 'returns DEFAULT_COMPETENCE when no capabilities exist' do
-      expect(sm.overall_confidence).to eq(Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::DEFAULT_COMPETENCE)
+    it 'returns the configured initial competence when no capabilities exist' do
+      expect(sm.overall_confidence).to eq(Legion::Extensions::Agentic::Self.settings[:competence][:initial])
     end
 
     it 'returns average competence across capabilities' do

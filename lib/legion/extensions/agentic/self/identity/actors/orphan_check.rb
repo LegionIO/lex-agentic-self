@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
+require 'legion/extensions/agentic/self/identity/helpers/maintenance'
 
 module Legion
   module Extensions
@@ -12,36 +13,17 @@ module Legion
             # or inactive owners. Runs every 4 hours by default.
             # Requires legion-data for worker records.
             class OrphanCheck < Legion::Extensions::Actors::Every
-              ORPHAN_CHECK_INTERVAL = 14_400 # 4 hours in seconds
-
-              def runner_class
-                Legion::Extensions::Agentic::Self::Identity::Runners::Entra
-              end
+              include Legion::Extensions::Agentic::Self::Identity::Helpers::Maintenance
 
               def runner_function
                 'check_orphans'
               end
 
               def time
-                ORPHAN_CHECK_INTERVAL
-              end
+                interval = Legion::Extensions::Agentic::Self.settings[:identity][:entra][:orphan_check_interval]
+                raise ArgumentError, 'expected a positive orphan_check interval' unless interval.is_a?(Integer) && interval.positive?
 
-              def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects
-                defined?(Legion::Data) && Legion::Settings[:data][:connected] != false
-              rescue StandardError => _e
-                false
-              end
-
-              def use_runner?
-                false
-              end
-
-              def check_subtask?
-                false
-              end
-
-              def generate_task?
-                false
+                interval
               end
             end
           end

@@ -27,12 +27,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfModel::Helpers::Capability
 
     it 'clamps competence to floor' do
       c = described_class.new(id: :x, name: 'x', competence: -1.0)
-      expect(c.competence).to eq(Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::COMPETENCE_FLOOR)
+      expect(c.competence).to eq(Legion::Extensions::Agentic::Self.settings[:competence][:floor])
     end
 
     it 'clamps competence to ceiling' do
       c = described_class.new(id: :x, name: 'x', competence: 2.0)
-      expect(c.competence).to eq(Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::COMPETENCE_CEILING)
+      expect(c.competence).to eq(Legion::Extensions::Agentic::Self.settings[:competence][:ceiling])
     end
 
     it 'sets initial state based on competence' do
@@ -41,6 +41,17 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfModel::Helpers::Capability
   end
 
   describe '#record_attempt' do
+    it 'uses a probability directly instead of treating every numeric prediction as true' do
+      cap.record_attempt(predicted_success: 0.25, actual_success: false)
+      expect(cap.calibration_error).to be_within(0.0001).of(0.025)
+    end
+
+    it 'rejects invalid inputs before recording an attempt' do
+      expect { cap.record_attempt(predicted_success: 1.5, actual_success: true) }.to raise_error(ArgumentError)
+      expect { cap.record_attempt(predicted_success: true, actual_success: 'false') }.to raise_error(ArgumentError)
+      expect(cap.attempts).to eq(0)
+    end
+
     it 'increments attempts' do
       cap.record_attempt(predicted_success: true, actual_success: true)
       expect(cap.attempts).to eq(1)
@@ -70,7 +81,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfModel::Helpers::Capability
     it 'keeps competence within floor/ceiling' do
       low_cap = described_class.new(id: :x, name: 'x', competence: 0.06)
       20.times { low_cap.record_attempt(predicted_success: false, actual_success: false) }
-      expect(low_cap.competence).to be >= Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::COMPETENCE_FLOOR
+      expect(low_cap.competence).to be >= Legion::Extensions::Agentic::Self.settings[:competence][:floor]
     end
   end
 

@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
-require_relative 'personality/version'
-require_relative 'personality/helpers/constants'
-require_relative 'personality/helpers/trait_model'
-require_relative 'personality/helpers/personality_store'
-require_relative 'personality/runners/personality'
-require_relative 'personality/client'
+require 'legion/extensions/agentic/self/personality/version'
+require 'legion/extensions/agentic/self/personality/helpers/constants'
+require 'legion/extensions/agentic/self/personality/helpers/trait_model'
+require 'legion/extensions/agentic/self/personality/helpers/personality_store'
+require 'legion/extensions/agentic/self/personality/runners/personality'
+require 'legion/extensions/agentic/self/personality/client'
 
 module Legion
   module Extensions

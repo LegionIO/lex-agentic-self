@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/validation'
+
 module Legion
   module Extensions
     module Agentic
@@ -17,24 +19,20 @@ module Legion
                 temporal_patterns
               ].freeze
 
-              # Entropy thresholds (from tick-loop-spec Phase 4)
-              HIGH_ENTROPY_THRESHOLD = 0.70
-              LOW_ENTROPY_THRESHOLD  = 0.20
-              OPTIMAL_ENTROPY_RANGE  = (0.20..0.70)
-
-              # EMA alpha for dimension updates
-              OBSERVATION_ALPHA = 0.1
-
               module_function
 
-              def new_identity_model
+              def new_identity_model(**)
+                limits = Legion::Extensions::Agentic::Self.settings[:identity]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
                 IDENTITY_DIMENSIONS.to_h do |dim|
-                  [dim, { mean: 0.5, variance: 0.1, observations: 0, last_observed: nil }]
+                  [dim, { mean: limits[:initial_mean], variance: limits[:initial_variance], observations: 0, last_observed: nil }]
                 end
               end
 
-              def compute_entropy(observations, model)
-                return 0.5 if observations.empty?
+              def compute_entropy(observations:, model:, **)
+                limits = Legion::Extensions::Agentic::Self.settings[:identity]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
+                return limits[:empty_entropy] if observations.empty?
 
                 divergences = IDENTITY_DIMENSIONS.filter_map do |dim|
                   obs = observations[dim]
@@ -43,21 +41,23 @@ module Legion
                   baseline = model[dim]
                   next 0.0 unless baseline && baseline[:observations].positive?
 
-                  # Standardize by sigma, retaining a minimum scale for constant baselines.
-                  sigma = [Math.sqrt(baseline[:variance].to_f), 0.1].max
+                  # Standardize against the measured spread with a floor for constant samples.
+                  sigma = [Math.sqrt(baseline[:variance].to_f), limits[:minimum_sigma]].max
                   (obs - baseline[:mean]).abs / sigma
                 end
 
-                return 0.5 if divergences.empty?
+                return limits[:empty_entropy] if divergences.empty?
 
                 raw = divergences.sum / divergences.size
-                clamp(raw / 3.0) # normalize: divergence of 3.0 stddevs = entropy 1.0
+                clamp(raw / limits[:deviation_scale])
               end
 
-              def classify_entropy(entropy)
-                if entropy > HIGH_ENTROPY_THRESHOLD
+              def classify_entropy(entropy:, **)
+                limits = Legion::Extensions::Agentic::Self.settings[:identity]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
+                if entropy > limits[:high_entropy]
                   :high_entropy
-                elsif entropy < LOW_ENTROPY_THRESHOLD
+                elsif entropy < limits[:low_entropy]
                   :low_entropy
                 else
                   :normal

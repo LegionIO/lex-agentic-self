@@ -19,9 +19,6 @@ Legion/HelperMigration/OldLoggingMethods:
 Legion/HelperMigration/DirectJson:
   Enabled: false
 
-Legion/HelperMigration/DirectLlm:
-  Enabled: false
-
 # TokenCache uses @tokens as intentionally mutable class instance variable (protected by @mutex)
 ThreadSafety/MutableClassInstanceVariable:
   Enabled: false

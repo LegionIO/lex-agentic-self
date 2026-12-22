@@ -94,7 +94,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Metacognition::Runners::Metaco
     end
 
     it 'rediscovers loaded extensions after the cached architecture expires' do
-      hide_const('Legion::Extensions::Curiosity') if Legion::Extensions.const_defined?(:Curiosity, false)
+      hide_const('Legion::Extensions::Curiosity')
       old = client.introspect
       old[:assembled_at] = Time.now.utc - 60
       stub_const('Legion::Extensions::Curiosity', Module.new)

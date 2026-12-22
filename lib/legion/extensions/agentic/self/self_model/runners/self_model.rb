@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/self_model/helpers/self_model'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,17 +9,18 @@ module Legion
         module SelfModel
           module Runners
             module SelfModel
-              include Helpers::Constants
-              include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
+              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
+                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
-              def add_self_capability(name:, domain: :general, competence: DEFAULT_COMPETENCE, **)
+              def add_self_capability(name:, domain: :general, competence: Legion::Extensions::Agentic::Self.settings[:competence][:initial], **)
                 cap = model.add_capability(name: name, domain: domain, competence: competence)
                 return { success: false, reason: :limit_reached } unless cap
 
                 { success: true, capability_id: cap.id, competence: cap.competence.round(4), state: cap.state }
               end
 
-              def add_self_knowledge(name:, depth: 0.0, breadth: 0.0, **)
+              def add_self_knowledge(name:, depth: Legion::Extensions::Agentic::Self.settings[:competence][:initial_depth],
+                                     breadth: Legion::Extensions::Agentic::Self.settings[:competence][:initial_breadth], **)
                 dom = model.add_knowledge_domain(name: name, depth: depth, breadth: breadth)
                 return { success: false, reason: :limit_reached } unless dom
 
@@ -71,7 +74,7 @@ module Legion
               private
 
               def model
-                @model ||= Helpers::SelfModel.new
+                @model ||= Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel.new
               end
             end
           end

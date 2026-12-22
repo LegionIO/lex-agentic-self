@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
+require 'legion/extensions/agentic/self/identity/helpers/maintenance'
 
 module Legion
   module Extensions
@@ -9,36 +10,17 @@ module Legion
         module Identity
           module Actor
             class CredentialRefresh < Legion::Extensions::Actors::Every
-              CREDENTIAL_REFRESH_INTERVAL = 21_600 # 6 hours
-
-              def runner_class
-                Legion::Extensions::Agentic::Self::Identity::Runners::Entra
-              end
+              include Legion::Extensions::Agentic::Self::Identity::Helpers::Maintenance
 
               def runner_function
                 'credential_refresh_cycle'
               end
 
               def time
-                CREDENTIAL_REFRESH_INTERVAL
-              end
+                interval = Legion::Extensions::Agentic::Self.settings[:identity][:entra][:credential_refresh_interval]
+                raise ArgumentError, 'expected a positive credential_refresh interval' unless interval.is_a?(Integer) && interval.positive?
 
-              def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects
-                defined?(Legion::Data) && Legion::Settings[:data][:connected] != false
-              rescue StandardError => _e
-                false
-              end
-
-              def use_runner?
-                false
-              end
-
-              def check_subtask?
-                false
-              end
-
-              def generate_task?
-                false
+                interval
               end
             end
           end

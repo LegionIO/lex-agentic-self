@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.1.20] - 2026-12-22
+
+### Fixed
+- SelfTalk and Reflection use the native chat helper from `legion-llm` 0.16.61 and read the completed assistant message. Each request carries its system prompt, service identity and explicit settings for tools and debate.
+- Propagate readiness, routing and provider failures to callers. Standalone clients can still use the local dialogue and reflection engines when the service is stopped or the answer is unusable.
+- Load the SelfTalk client independently of host discovery.
+
+## [0.1.19] - 2026-12-18
+
+### Dependencies
+- Require `legion-data` 1.11.12 or later for the extension registry and connection-specific local models.
+- Require `lex-coldstart` 0.1.7 or later so initiative selection uses the configured observation window.
+- Require `legion-settings` 1.4.5 or later for nested extension settings and standalone defaults.
+- Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
+
+### Added
+- `Legion::Extensions::Agentic::Self.choose_initiative` ranks supported open needs and possible approaches using scoped human feedback and independently verified performance. Replaying the same evidence reproduces the selection without executing work.
+- Ask for clarification on uncertain inferred needs during imprint or after unexpected negative feedback. Skip rejected approaches and unanswered questions.
+
+### Changed
+- Use active Self settings for trait and fingerprint priors, compatibility and calibration bands, knowledge retention, chapter stages, metacognitive history, tick reflection severity and token refresh timing. Existing measurements and snapshot bounds are preserved.
+- Reclassify capabilities and knowledge when thresholds change. Load the nested clients independently before host discovery.
+- Register defaults once at load. Nested clients and timers now read the active Self settings through the native extension helper.
+- Move `token_scope`, `rotation_enabled` and `rotation_buffer_days` to `extensions.agentic.self.identity.entra`. The shared tenant and RBAC policy stay with their providers.
+- Read and write fingerprint state through named local Identity models and use the shared extension registry model for metacognition.
+- Compare Mesh traits against the restored standalone personality. Private sessions keep separate profiles.
+- Use the completed one-shot chat response for SelfTalk and accept the `prompt:` keyword for reflection enhancement.
+- Calculate fractional load for integer tick budgets.
+- Reflect on concrete questions and observations. Keep metric-only cycles local and support local reflection before a scoped narration request.
+- Send reflection instructions and the prompt in a single `Legion::LLM.chat` request. Use the returned message for dreams and post-tick observations. Provider failures retain the mechanical fallback and programming errors remain visible.
+- Define personality, partner, reflection and relationship weights in the extension settings. Changing a single signal’s positive weight now scales its effect on future measurements while preserving default scores and saved observations.
+- Yield each scored outcome to an optional `method_competence` block so callers can cite the exact trials that contributed to the returned scores.
+- Read validated learning limits, evidence thresholds, score weights and tick scales from `extensions.agentic.self`. Existing defaults, scoped ownership checks and snapshot formats remain unchanged. Tighter retention limits apply on the next write.
+- Use Affect’s initiative drive helper for scoped clarification decisions.
+- Replay initiative receipts through Learning’s stateless helper. Each decision uses only the supplied agent, partner and project.
+- Use scoped GAIA tracker reads and writes for relationship arcs. Skip missing or revoked identities, isolate agents and keep changes made during a flush.
+- Restore standalone snapshots with the `data:` keyword. Invalid private session snapshots raise
+  `Legion::Extensions::Agentic::Self::InvalidSnapshot` before replacing state.
+
+## [0.1.18] - 2026-12-18
+### Added
+- Isolated agent and partner sessions learn from completed tick measurements. Their private snapshots restore personality, behavioral baselines, and reflection history without reading the node fingerprint.
+- `Legion::Extensions::Agentic::Self.method_competence` replays attributed method outcomes into independent capability estimates.
+
+### Fixed
+- The snapshot bridge restores live state. Numeric predictions retain their probability when scoring calibration.
+- An empty profile has no dominant trait. Repeating the first measured sample no longer produces false drift against default values.
+- Test standalone identity persistence on a fresh SQLite database with the shipped migration. Retain format-2 variance statistics and convert earlier deviation scales once. Each save commits the model and entropy history together.
+- Refresh metacognition immediately on tick or subsystem evidence, and rediscover extensions when an architecture overview expires.
+
 ## [0.1.17] - 2026-12-16
 ### Fixed
 - Normalize identity entropy by standard deviation and maintain variance correctly, reducing false impersonation detections.

@@ -12,7 +12,7 @@ module Legion
 
               def observe_behavior(dimension:, value:, **)
                 fingerprint = identity_fingerprint
-                fingerprint.observe(dimension, value)
+                fingerprint.observe(dimension: dimension, value: value)
 
                 log.debug "[identity] observe: dim=#{dimension} val=#{value.round(2)} " \
                           "obs=#{fingerprint.observation_count} maturity=#{fingerprint.maturity}"
@@ -26,7 +26,7 @@ module Legion
 
               def observe_all(observations:, **)
                 fingerprint = identity_fingerprint
-                fingerprint.observe_all(observations)
+                fingerprint.observe_all(observations: observations)
 
                 log.debug "[identity] observe_all: dims=#{observations.keys.join(',')} " \
                           "obs=#{fingerprint.observation_count} maturity=#{fingerprint.maturity}"
@@ -39,15 +39,15 @@ module Legion
 
               def check_entropy(observations: {}, **)
                 fingerprint = identity_fingerprint
-                entropy = fingerprint.current_entropy(observations)
-                classification = Helpers::Dimensions.classify_entropy(entropy)
+                entropy = fingerprint.current_entropy(observations: observations)
+                classification = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions.classify_entropy(entropy: entropy)
                 trend = fingerprint.entropy_trend
 
                 result = {
                   entropy:        entropy,
                   classification: classification,
                   trend:          trend,
-                  in_range:       Helpers::Dimensions::OPTIMAL_ENTROPY_RANGE.cover?(entropy)
+                  in_range:       entropy.finite? && classification == :normal
                 }
 
                 case classification
@@ -79,7 +79,7 @@ module Legion
               private
 
               def identity_fingerprint
-                @identity_fingerprint ||= Helpers::Fingerprint.new
+                @identity_fingerprint ||= Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint.new
               end
             end
           end

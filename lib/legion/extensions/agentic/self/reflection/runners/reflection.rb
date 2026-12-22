@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/helpers/validation'
+
 module Legion
   module Extensions
     module Agentic
@@ -10,19 +12,20 @@ module Legion
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
-              def reflect(tick_results: {}, **)
-                @metric_history ||= []
-                @metric_history << tick_results
-                @metric_history = @metric_history.last(Helpers::Constants::METRIC_WINDOW_SIZE)
+              def reflect(tick_results: {}, enhance: true, **)
+                reflection_store.record_metrics(tick_results: tick_results)
 
-                new_reflections = Helpers::Monitors.run_all(tick_results, @metric_history)
+                new_reflections = Legion::Extensions::Agentic::Self::Reflection::Helpers::Monitors.run_all(
+                  tick_results: tick_results, metric_history: reflection_store.metric_history
+                )
                 new_reflections.each { |r| reflection_store.store(r) }
 
                 update_category_scores(tick_results)
 
-                if Helpers::LlmEnhancer.available? && new_reflections.any?
-                  health_scores = Helpers::Constants::CATEGORIES.to_h { |c| [c, reflection_store.category_score(c)] }
-                  llm_result = Helpers::LlmEnhancer.enhance_reflection(
+                if enhance && Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.available? && new_reflections.any?
+                  categories = Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::CATEGORIES
+                  health_scores = categories.to_h { |c| [c, reflection_store.category_score(category: c)] }
+                  llm_result = Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.enhance_reflection(
                     monitors_data: new_reflections,
                     health_scores: health_scores
                   )
@@ -47,12 +50,12 @@ module Legion
                 }
               end
 
-              def reflect_on_dream(dream_results: {}, **)
+              def reflect_on_dream(dream_results: {}, enhance: true, **)
                 source     = :mechanical
                 reflection = nil
 
-                if Helpers::LlmEnhancer.available?
-                  llm_result = Helpers::LlmEnhancer.reflect_on_dream(dream_results: dream_results)
+                if enhance && Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.available?
+                  llm_result = Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.reflect_on_dream(dream_results: dream_results)
                   if llm_result&.fetch(:reflection, nil)
                     reflection = llm_result[:reflection]
                     source     = :llm
@@ -70,14 +73,16 @@ module Legion
                 log.debug "[reflection] cognitive health: #{health}"
                 {
                   health:            health,
-                  category_scores:   Helpers::Constants::CATEGORIES.to_h { |c| [c, reflection_store.category_score(c)] },
+                  category_scores:   Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::CATEGORIES.to_h do |category|
+                    [category, reflection_store.category_score(category: category)]
+                  end,
                   unacted_count:     reflection_store.unacted.size,
                   critical_count:    reflection_store.by_severity(:critical).size,
                   significant_count: reflection_store.by_severity(:significant).size
                 }
               end
 
-              def recent_reflections(limit: 10, **)
+              def recent_reflections(limit: Legion::Extensions::Agentic::Self.settings[:reflection][:recent_limit], **)
                 reflections = reflection_store.recent(limit: limit)
                 { reflections: reflections.map { |r| format_reflection(r) } }
               end
@@ -114,6 +119,13 @@ module Legion
               def build_mechanical_dream_reflection(dream_results)
                 return 'Dream cycle completed.' unless dream_results.is_a?(Hash) && dream_results.any?
 
+                evidence = Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.dream_evidence(dream_results: dream_results)
+                if evidence.any?
+                  topic = evidence.values.first.first
+                  check = evidence[:next_checks]&.first
+                  return [topic, check].compact.uniq.join(' ')
+                end
+
                 parts = []
                 if (audit = dream_results[:memory_audit]).is_a?(Hash)
                   parts << "Memory audit: #{audit[:decayed] || 0} traces decayed, #{audit[:unresolved_count] || 0} unresolved."
@@ -128,18 +140,18 @@ module Legion
               end
 
               def reflection_store
-                @reflection_store ||= Helpers::ReflectionStore.new
+                @reflection_store ||= Legion::Extensions::Agentic::Self::Reflection::Helpers::ReflectionStore.new
               end
 
               def format_reflection(reflection)
                 {
-                  reflection_id:  reflection[:reflection_id],
+                  reflection_id:  reflection[:reflection_id].dup,
                   category:       reflection[:category],
-                  observation:    reflection[:observation],
+                  observation:    reflection[:observation].dup,
                   severity:       reflection[:severity],
                   recommendation: reflection[:recommendation],
                   acted_on:       reflection[:acted_on],
-                  created_at:     reflection[:created_at]
+                  created_at:     reflection[:created_at].dup
                 }
               end
 
@@ -164,7 +176,10 @@ module Legion
                 curiosity = tick_results[:working_memory_integration]
                 return unless curiosity.is_a?(Hash) && curiosity[:curiosity_intensity].is_a?(Numeric)
 
-                score = 1.0 - ([curiosity[:curiosity_intensity], 1.0].min * 0.3)
+                limits = Legion::Extensions::Agentic::Self.settings[:reflection]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.reflection!(values: limits)
+                penalty = limits[:curiosity_penalty]
+                score = 1.0 - ([curiosity[:curiosity_intensity], 1.0].min * penalty)
                 reflection_store.update_category_score(:curiosity_effectiveness, score)
               end
 
@@ -189,7 +204,7 @@ module Legion
                 budget = tick_results[:budget]
                 return unless elapsed.is_a?(Numeric) && budget.is_a?(Numeric) && budget.positive?
 
-                utilization = elapsed / budget
+                utilization = elapsed.fdiv(budget)
                 reflection_store.update_category_score(:cognitive_load, [1.0 - utilization, 0.0].max)
               end
 
@@ -205,7 +220,9 @@ module Legion
                 return unless state.is_a?(Hash) && state[:mode_transitions].is_a?(Numeric)
 
                 transitions = state[:mode_transitions].to_f
-                threshold = Helpers::Constants::MODE_OSCILLATION_THRESHOLD.to_f
+                limits = Legion::Extensions::Agentic::Self.settings[:reflection]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.reflection!(values: limits)
+                threshold = limits[:mode_oscillation]
                 reflection_store.update_category_score(:mode_patterns, [1.0 - (transitions / threshold), 0.0].max)
               end
             end

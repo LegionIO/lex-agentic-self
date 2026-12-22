@@ -37,7 +37,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Mile
 
   describe '.from_h' do
     it 'round-trips' do
-      restored = described_class.from_h(milestone.to_h)
+      restored = described_class.from_h(hash: milestone.to_h)
       expect(restored.type).to eq(milestone.type)
       expect(restored.description).to eq(milestone.description)
       expect(restored.significance).to eq(milestone.significance)

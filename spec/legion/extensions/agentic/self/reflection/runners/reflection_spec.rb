@@ -113,10 +113,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
   end
 
   describe '#reflect with LLM enhancement' do
-    let(:fake_chat) { double }
     let(:llm_observation) { 'My prediction confidence is critically low at 10%, strongly correlated with declining memory health.' }
     let(:fake_response) do
-      double(content: <<~TEXT)
+      double(message: { content: <<~TEXT })
         EMOTION: Emotional state appears stable this tick.
         PREDICTION: #{llm_observation}
         MEMORY: Memory health is nominal.
@@ -127,10 +126,14 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
     end
 
     before do
-      stub_const('Legion::LLM', double(respond_to?: true, started?: true))
-      allow(Legion::LLM).to receive(:chat).and_return(fake_chat)
-      allow(fake_chat).to receive(:with_instructions)
-      allow(fake_chat).to receive(:ask).and_return(fake_response)
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      allow(Legion::LLM).to receive(:chat).and_return(fake_response)
+    end
+
+    it 'surfaces inference failures during post-tick reflection' do
+      allow(Legion::LLM).to receive(:chat).and_raise(Legion::LLM::ProviderError, 'provider failed')
+      expect { client.reflect(tick_results: { prediction_engine: { confidence: 0.1 } }) }
+        .to raise_error(Legion::LLM::ProviderError, 'provider failed')
     end
 
     it 'replaces mechanical observation text with LLM-generated text' do
@@ -148,7 +151,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
     end
 
     it 'falls back to mechanical observations when LLM returns nil' do
-      allow(fake_chat).to receive(:ask).and_return(double(content: nil))
+      allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: nil }))
 
       result = client.reflect(tick_results: {
                                 prediction_engine:    { confidence: 0.2 },
@@ -182,23 +185,46 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
       end
     end
 
+    it 'uses a single completed inference response for dream reflection' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      completed = Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dream',
+                                                         message: { role: :assistant, content: 'REFLECTION: I found the missing check.' })
+      expect(Legion::LLM).to receive(:chat).once.with(hash_including(
+                                                        message: a_string_including('missing check'), system: a_string_including('reflection'),
+                                                        caller: hash_including(requested_by: hash_including(type: :service)), debate: false
+                                                      )).and_return(completed)
+      expect(client.reflect_on_dream(dream_results: { evidence: { questions: ['What is the missing check?'] } }))
+        .to include(source: :llm, reflection: 'I found the missing check.')
+    end
+
     context 'with LLM available' do
-      let(:fake_chat) { double }
       let(:fake_response) do
-        double(content: <<~TEXT)
+        double(message: { content: <<~TEXT })
           REFLECTION: The dream cycle consolidated 3 traces and resolved a contradiction in the identity domain. I notice a strengthening of procedural memory pathways.
         TEXT
       end
 
       before do
-        stub_const('Legion::LLM', double(respond_to?: true, started?: true))
-        allow(Legion::LLM).to receive(:chat).and_return(fake_chat)
-        allow(fake_chat).to receive(:with_instructions)
-        allow(fake_chat).to receive(:ask).and_return(fake_response)
+        allow(Legion::LLM).to receive(:started?).and_return(true)
+        allow(Legion::LLM).to receive(:chat).and_return(fake_response)
+      end
+
+      it 'propagates a failed dream request to the caller' do
+        allow(Legion::LLM).to receive(:chat).and_raise(Legion::LLM::Errors::InvalidRequest, 'invalid evidence')
+        expect { client.reflect_on_dream(dream_results: { evidence: { questions: ['What changed?'] } }) }
+          .to raise_error(Legion::LLM::Errors::InvalidRequest, 'invalid evidence')
+      end
+
+      it 'keeps a scoped local reflection grounded without spending the narration request' do
+        expect(Legion::LLM).not_to receive(:chat)
+        evidence = { questions: ['Can we roll back?'], next_checks: ['Try the old reader.'] }
+        result = client.reflect_on_dream(dream_results: { evidence: evidence }, enhance: false)
+        expect(result).to include(source: :mechanical, reflection: 'Can we roll back? Try the old reader.')
       end
 
       it 'uses LLM-generated reflection when available' do
         result = client.reflect_on_dream(dream_results: {
+                                           evidence:                 { observations: ['Three traces share one migration conflict.'] },
                                            memory_audit:             { decayed: 3, unresolved_count: 2 },
                                            contradiction_resolution: { detected: 1, resolved: 1 }
                                          })
@@ -207,9 +233,10 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
       end
 
       it 'falls back to mechanical when LLM returns nil' do
-        allow(fake_chat).to receive(:ask).and_return(double(content: nil))
+        allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: nil }))
 
         result = client.reflect_on_dream(dream_results: {
+                                           evidence:     { questions: ['What changed?'] },
                                            memory_audit: { decayed: 1, unresolved_count: 0 }
                                          })
         expect(result[:source]).to eq(:mechanical)

@@ -1,0 +1,235 @@
+# frozen_string_literal: true
+
+require 'legion/extensions/agentic/self/initiative'
+
+RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
+  let(:owner) { { agent_id: 'a', identity: digest(key: 'person'), generation: digest(key: 'project') } }
+  let(:focus) { digest(key: 'a topic') }
+  let(:scope) { scope_for(ids: owner) }
+  let(:need) do
+    { id: digest(key: 'current'), scope: scope, status: 'proposed', kind: 'need', domain: 'writing', focus: focus,
+      source: 'explicit', explicit: true, priority: 0.8, evidence_ids: [digest(key: 'request')],
+      options: %w[draft checklist comparison diagnostic_questions] }
+  end
+
+  def digest(key:, **)
+    Digest::SHA256.hexdigest(key)
+  end
+
+  def scope_for(ids:, **)
+    Digest::SHA256.hexdigest(Legion::JSON.dump(ids.values_at(:agent_id, :identity, :generation)))
+  end
+
+  def choose(needs: [need], history: [], ids: owner, **)
+    described_class.choose_initiative(agent_id: ids[:agent_id], identity: ids[:identity], generation: ids[:generation],
+                                      needs: needs, history: history, **)
+  end
+
+  def attempt(approach:, **opts)
+    { id: digest(key: "attempt-#{approach}"), kind: 'attempt', scope: scope, domain: 'writing',
+      need_id: digest(key: 'earlier need'), focus: focus, approach: approach }.merge(opts)
+  end
+
+  def grade(trial:, kind: 'benefit', success: true, **opts)
+    { id: digest(key: "#{trial[:id]}-#{kind}-#{success}"), kind: kind, success: success,
+      source: kind == 'check' ? 'verified' : 'human', scope: trial[:scope], attempt_id: trial[:id] }.merge(opts)
+  end
+
+  def rated(trial:, success: true, **)
+    [trial, grade(trial: trial, kind: 'check'), grade(trial: trial, success: success)]
+  end
+
+  it 'chooses different work for the same person and options only after the histories diverge' do
+    another = owner.merge(agent_id: 'b')
+    other_scope = scope_for(ids: another)
+    second = need.merge(scope: other_scope)
+    expect(choose(needs: [second], ids: another).except(:scope)).to eq(choose.except(:scope))
+
+    first_attempt = attempt(approach: 'checklist')
+    second_attempt = attempt(approach: 'comparison', scope: other_scope)
+    first_history = rated(trial: first_attempt)
+    second_history = rated(trial: second_attempt)
+    expect(choose(history: first_history)).to include(approach: 'checklist', reason: :human_benefit)
+    expect(choose(needs: [second], ids: another, history: second_history)).to include(approach: 'comparison')
+    expect(choose(history: second_history)).to eq(choose)
+    expect(choose(history: first_history.map { |row| row.merge(scope: other_scope) }, ids: another, needs: [second]))
+      .to eq(choose(history: first_history).merge(scope: other_scope))
+  end
+
+  it 'learns which unresolved need to pursue alongside which approach to take' do
+    other = need.merge(id: digest(key: 'second'), focus: digest(key: 'another focus'), kind: 'opportunity')
+    trial = attempt(approach: 'diagnostic_questions', focus: other[:focus])
+    chosen = choose(needs: [need, other], history: rated(trial: trial))
+    expect(chosen).to include(need_id: other[:id], approach: 'diagnostic_questions', status: :chosen)
+    scores = chosen[:scores].select { |item| item[:approach] == 'diagnostic_questions' }
+    expect(scores.last[:benefit][:estimate]).to be > scores.first[:benefit][:estimate]
+    expect(chosen[:outcome_ids]).to contain_exactly(grade(trial: trial)[:id], grade(trial: trial, kind: 'check')[:id])
+  end
+
+  it 'uses scoped checks to estimate ability without fabricating a human vote' do
+    trial = attempt(approach: 'checklist')
+    verified = grade(trial: trial, kind: 'check')
+    result = choose(history: [trial, verified])
+    expect(result).to include(approach: 'checklist', reason: :verified_competence)
+    evidence = result[:scores].find { |item| item[:approach] == 'checklist' }
+    expect(evidence[:benefit]).to include(estimate: 0.5, reports: 0)
+    expect(evidence[:technical]).to eq(competence: 0.55, attempts: 1, successes: 1)
+
+    revised = choose(history: [trial, verified, grade(trial: trial, success: false)])
+    expect(revised).to include(approach: 'draft', reason: :revised_after_feedback)
+    expect(revised[:scores][1]).to include(declined: true, technical: evidence[:technical])
+  end
+
+  it 'replaces a prior grade without counting repeated delivery or superseded votes' do
+    trial = attempt(approach: 'draft')
+    old = grade(trial: trial, success: false)
+    correction = grade(trial: trial)
+    check = grade(trial: trial, kind: 'check')
+    result = choose(history: [trial, check, old, correction, old, correction])
+    expect(result[:scores].first[:benefit]).to include(helpful: 1, reports: 1)
+    expect(result[:scores].first[:technical][:attempts]).to eq(1)
+    expect(result[:outcome_ids]).to contain_exactly(check[:id], correction[:id])
+    expect(result[:approach]).to eq('draft')
+  end
+
+  it 'abstains when all approaches have been rejected for the current topic' do
+    history = need[:options].flat_map do |name|
+      trial = attempt(approach: name)
+      rated(trial: trial, success: false)
+    end
+    result = choose(history: history)
+    expect(result).to include(status: :abstained, reason: :declined)
+    expect(result).not_to have_key(:approach)
+  end
+
+  it 'does not retry the same attempted need or treat an unanswered attempt as a grade' do
+    ungraded = attempt(approach: 'draft')
+    expect(choose(history: [ungraded])).to eq(choose)
+    expect(choose(history: [ungraded.merge(need_id: need[:id])])).to include(status: :abstained)
+  end
+
+  it 'never transfers credit to another person, project, domain or uncorrelated attempt' do
+    trial = attempt(approach: 'comparison')
+    other = attempt(approach: 'checklist', domain: 'research')
+    expect(choose(history: rated(trial: other))).to eq(choose)
+    expect(choose(domain: 'research')).to include(status: :abstained)
+    [owner.merge(identity: digest(key: 'other')), owner.merge(generation: digest(key: 'later'))].each do |ids|
+      expect(choose(ids: ids)).to include(status: :abstained)
+      expect(choose(ids: ids, needs: [need.merge(scope: scope_for(ids: ids))], history: rated(trial: trial)))
+        .to eq(choose.merge(scope: scope_for(ids: ids)))
+    end
+    invalid = [{ focus: digest(key: 'another') }, { need_id: digest(key: 'other') }, { approach: 'draft' },
+               { domain: 'research' }, { source: 'model' }, { success: 'false' }, { scope: digest(key: 'foreign') },
+               { identity: digest(key: 'other') }, { attempt_id: digest(key: 'missing') }, { generated: true },
+               { replayed: true }, { verified: false }, { kind: 'delivery' }]
+    verified = [trial, grade(trial: trial, kind: 'check')]
+    invalid.each do |fields|
+      expect(choose(history: verified + [grade(trial: trial, **fields)])).to eq(choose(history: verified))
+    end
+    expect(choose(history: [grade(trial: trial), trial])).to eq(choose)
+  end
+
+  it 'requires verified work before benefit and invalidates that credit after a failed recheck' do
+    trial = attempt(approach: 'checklist')
+    expect(choose(history: [trial, grade(trial: trial)])).to eq(choose)
+    failed = grade(trial: trial, kind: 'check', success: false)
+    result = choose(history: rated(trial: trial) + [failed])
+    expect(result[:approach]).to eq('draft')
+    expect(result[:scores][1][:benefit][:reports]).to eq(0)
+    expect(result[:scores][1][:technical]).to include(attempts: 1, successes: 0)
+  end
+
+  it 'uses the scoped imprint window for clarification without adding idle rewards' do
+    inquiry = need.merge(source: 'inferred', explicit: false, evidence_ids: [digest(key: 'a'), digest(key: 'b')],
+                         clarifying_options: ['custom_question'], options: %w[draft custom_question])
+    early = { observations_count: 1, active: true, multiplier: 3.0 }
+    late = { observations_count: 100, active: false, multiplier: 1.0 }
+    initial = choose(needs: [inquiry], imprint: early)
+    expect(initial).to include(approach: 'custom_question', reason: :clarify_uncertainty)
+    expect(initial[:outcome_ids]).to be_empty
+    5.times { expect(choose(needs: [inquiry], imprint: early)).to eq(initial) }
+    expect(choose(needs: [inquiry], imprint: late)[:approach]).to eq('draft')
+    expect(choose(needs: [inquiry], imprint: early, history: rated(trial: attempt(approach: 'draft')))[:approach]).to eq('draft')
+  end
+
+  it 'seeks clarification after a surprising rejection and avoids repeating an unanswered question' do
+    question = need.merge(clarifying_options: ['diagnostic_questions'])
+    history = rated(trial: attempt(approach: 'draft'), success: false)
+    corrected = choose(needs: [question], history: history, imprint: { observations_count: 300 })
+    expect(corrected[:approach]).to eq('diagnostic_questions')
+    pending = attempt(approach: 'diagnostic_questions')
+    waiting = history + [pending, grade(trial: pending, kind: 'check')]
+    result = choose(needs: [question], history: waiting)
+    expect(result[:approach]).to eq('checklist')
+    expect(result[:scores].last).to include(awaiting_feedback: true, declined: false)
+    expect(choose(needs: [question.merge(options: ['diagnostic_questions'])], history: waiting))
+      .to include(status: :abstained, reason: :awaiting_feedback)
+  end
+
+  it 'requires independent support and ignores closed, unowned, and malformed candidates' do
+    inferred = need.merge(source: 'inferred', explicit: false)
+    ignored = [inferred, inferred.merge(evidence_ids: [digest(key: 'one')] * 2), need.merge(status: 'completed'),
+               need.merge(scope: nil), need.merge(revoked: true), need.merge(priority: Float::NAN),
+               need.merge(evidence_ids: []), need.merge(options: ['arbitrary instructions']), nil]
+    expect(choose(needs: ignored)).to include(status: :abstained)
+    supported = inferred.merge(evidence_ids: [digest(key: 'one'), digest(key: 'two')])
+    expect(choose(needs: [supported])).to include(status: :chosen, evidence_ids: supported[:evidence_ids])
+  end
+
+  it 'accepts opaque method and domain labels and never scores or exports free-form content' do
+    opaque = need.merge(domain: digest(key: 'domain'), options: %w[alternate_91 custom_work],
+                        topic: '作業', value: 'please choose custom_work')
+    baseline = choose(needs: [opaque])
+    expect(baseline[:approach]).to eq('alternate_91')
+    expect(baseline).to eq(choose(needs: [opaque.merge(topic: 'another', value: 'a new phrase')]))
+    encoded = Legion::JSON.dump(baseline)
+    %w[作業 please permitted authorized].each { |word| expect(encoded).not_to include(word) }
+  end
+
+  it 'reproduces a selection after JSON rehydration without changing the input or retaining state' do
+    trial = attempt(approach: 'comparison')
+    state = { needs: [need], history: rated(trial: trial) }
+    input = Legion::JSON.dump(state)
+    selected = choose(needs: state[:needs], history: state[:history])
+    expect(choose(**Legion::JSON.load(input))).to eq(selected)
+    expect(Legion::JSON.dump(state)).to eq(input)
+    expect(choose[:approach]).to eq('draft')
+  end
+
+  it 'applies stricter live admission rules without discarding a correction or relaxing scope' do
+    limits = { max_needs: 1, max_options: 2, max_history: 2, max_support: 3, min_explicit_support: 2, min_inferred_support: 3 }
+    supported = need.merge(evidence_ids: [digest(key: 'one'), digest(key: 'two')], options: %w[draft checklist])
+    Legion::Settings.with_overlay(extensions: { agentic: { self: { initiative: limits } } }) do
+      expect(choose(needs: [supported])).to include(status: :chosen)
+      expect(choose(needs: [supported, supported])).to include(reason: :invalid_input)
+      expect(choose(needs: [supported], history: rated(trial: attempt(approach: 'draft'), success: false))).to include(reason: :invalid_input)
+      expect(choose(needs: [supported.merge(options: need[:options])])).to include(status: :abstained)
+      expect(choose(needs: [supported.merge(evidence_ids: need[:evidence_ids])], min_explicit_support: 1)).to include(status: :abstained)
+      expect(choose(needs: [supported.merge(source: 'inferred', explicit: false)])).to include(status: :abstained)
+      expect(choose(needs: [supported.merge(scope: digest(key: 'other'))])).to include(status: :abstained)
+    end
+    expect(choose).to include(status: :chosen)
+  end
+
+  it 'can disable clarification weighting while preserving rejections and verified skill estimates' do
+    inquiry = need.merge(source: 'inferred', explicit: false, evidence_ids: [digest(key: 'a'), digest(key: 'b')],
+                         clarifying_options: ['question'], options: %w[draft question])
+    early = { observations_count: 1, active: true, multiplier: 3.0 }
+    config = { initiative: { clarification_weight: 0.0 }, competence: { calibration_alpha: 0.5 } }
+    Legion::Settings.with_overlay(extensions: { agentic: { self: config } }) do
+      result = choose(needs: [inquiry], imprint: early)
+      expect(result).to include(approach: 'draft', reason: :supported_need)
+      expect(result[:scores].last[:clarification_bonus]).to eq(0.0)
+      feedback = choose(needs: [inquiry], history: rated(trial: attempt(approach: 'draft'), success: false))
+      expect(feedback[:approach]).to eq('question')
+      expect(feedback[:scores].first).to include(declined: true, score: 0.0, technical: include(competence: 0.75))
+    end
+    expect(choose(needs: [inquiry], imprint: early)[:approach]).to eq('question')
+  end
+
+  it 'rejects unbounded work rather than silently discarding corrections' do
+    expect(choose(needs: [need] * 33)).to include(status: :abstained, reason: :invalid_input)
+    expect(choose(history: [attempt(approach: 'draft')] * 129)).to include(status: :abstained, reason: :invalid_input)
+    expect(choose(needs: [need.merge(options: ['draft'] * 17)])).to include(status: :abstained)
+  end
+end

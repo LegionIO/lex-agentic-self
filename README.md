@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.16
+**Version**: 0.1.20
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -30,17 +30,241 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 | `Self::DefaultModeNetwork` | DMN analog — active during self-referential processing |
 | `Self::RelationshipArc` | Tracks relationship milestones and bond progression with other agents; stamps NarrativeIdentity episodes on milestone events |
 
+Reflection and SelfTalk use `Legion::LLM::Helper#llm_chat` once per assisted
+operation. Each request includes the system prompt and service identity and
+sets `tools: []`, `tool_choice: { mode: :none }` and `debate: false`.
+Reflection accepts a `prompt:` keyword. The helpers read `response.message[:content]`.
+The runners use local results when the service is stopped or the reply has
+no usable text. Readiness, routing and provider errors propagate to the caller.
+
+Dream reflection accepts screened text in `dream_results[:evidence]`. Counts
+and raw phase records stay local. With `enhance: false`, Self selects a concrete
+question and check locally, leaving the model request to Language for narration.
+The limits under `extensions.agentic.self.reflection` are `dream_item_limit`
+(four items per field) and `dream_item_bytes` (768 per item). Both can be reduced.
+
+## Learning in a private session
+
+The host creates one session per durable agent and authenticated partner. Keep that
+object for the lifetime of the relationship, or restore its last private snapshot
+before accepting another tick. Each call to `session` creates independent state.
+
+```ruby
+require 'legion/extensions/agentic/self/session'
+
+session = Legion::Extensions::Agentic::Self.session(agent_id: 'agent-a', identity: 'principal-a')
+observations = { communication_cadence: 0.3 }
+tick = { working_memory_integration: { curiosity_intensity: 0.9, active_count: 8 } }
+
+session.check_entropy(observations: observations) # deferred until a baseline exists
+session.observe_tick(tick_results: tick, observations: observations)
+session.reflect(tick_results: tick)
+saved = Legion::JSON.dump(session.snapshot)
+
+resumed = Legion::Extensions::Agentic::Self.session(agent_id: 'agent-a', identity: 'principal-a')
+resumed.restore(snapshot: Legion::JSON.load(saved))
+resumed.personality_profile[:observations] # => 1
+```
+
+Provide normalized values between zero and one for observed identity dimensions.
+Check drift before training on each new sample. Failed or skipped phases and
+missing observations provide no evidence. Drift is descriptive and grants no
+authority. Session reflection uses numeric measurements locally. Session snapshots
+carry a scope digest, bounded histories and model state. The host owns private
+storage, deduplication, revocation and erasure. The unscoped memory bridge and Mesh personality
+comparisons share the node profile. They cannot read or overwrite private sessions. Invalid saved state raises
+`Legion::Extensions::Agentic::Self::InvalidSnapshot` during session restoration
+and leaves the live session intact.
+
+For method selection, supply confirmed outcomes from one owner and task context,
+oldest first. The caller chooses which methods are eligible and authorized.
+
+```ruby
+Legion::Extensions::Agentic::Self.method_competence(outcomes: [{ method: 'run_checks', success: true }])
+# => { 'run_checks' => { competence: 0.55, attempts: 1, successes: 1 } }
+```
+
+By default, replay uses the latest 200 entries and up to 100 distinct method labels. Only
+boolean outcomes and lowercase method identifiers of up to 64 characters count.
+The default estimate starts from 0.5 for each method on each replay.
+An optional block receives each scored outcome in chronological order. A caller
+can collect its evidence ID without repeating the history and method filters.
+The returned scores are the same with or without the block.
+
+## Choosing an initiative
+
+Executive supplies unresolved needs and the approaches available for each one.
+Self ranks them in the current agent, partner and project scope. With the same
+options, one partner's history may favor drafting an answer while another's
+may favor a checklist. Matching identifiers alone never improve a score.
+
+```ruby
+require 'legion/extensions/agentic/self/initiative'
+
+proposal = Legion::Extensions::Agentic::Self.choose_initiative(
+  agent_id: agent_id, identity: partner_digest, generation: relationship_digest,
+  needs: plan[:needs], history: plan[:history], imprint: imprint
+)
+```
+
+The default limits allow 32 needs with up to 16 ordered method tokens per need and 128
+chronological events. Each need and event must carry the scope digest supplied by
+Executive. Self requires at least one explicit observation or two independent
+reports of an inferred need. Raw topic wording never enters the scoring calculation.
+
+Learning’s `Legion::Extensions::Agentic::Learning::OutcomeListener::Helpers::InitiativeAttempts.replay` matches each
+check to an attempt within this call’s scope. Only a successful check can receive
+a human benefit grade. The latest grade replaces earlier feedback on that attempt.
+Synapse estimates benefit with a neutral prior. A report on the same topic has
+more weight than all other topics in that domain combined. Self estimates
+technical competence separately. The score multiplies priority, estimated benefit
+and competence. Affect can give a tagged clarification option up to 5% additional
+weight for an early inference or a surprising rejection. Coldstart measures the
+remaining imprint window from this partnership's accepted interactions.
+
+The latest direct rejection excludes that approach for the topic. An unanswered
+question earns no grade and is withheld from repetition. Equal scores retain the
+caller's relevance order. The result is a proposal or an abstention with evidence
+IDs and scores. Executive retains ownership of work, withdrawal and authorization.
+
+## Saving relationship arcs
+
+When GAIA is present, each arc belongs to the active agent and one relationship.
+Self uses GAIA’s private tracker API with the `bond` and `relationship_arc` tags
+and the host’s agent and identity digests. A missing scope, a blocked identity
+or a change of active agent prevents export and restoration. A delayed flush
+acknowledgement leaves newer changes pending.
+
+Standalone callers retain the original private record format and supply their
+own store. For node fingerprints, Self uses the local Identity models in
+`legion-data`. Self registers its migration when the host loads the extension. A single
+transaction keeps the dimensions and the format marker consistent. Private
+sessions skip node fingerprint persistence.
+
+## Learning settings
+
+Set overrides under `extensions.agentic.self`. The same settings apply in the
+host and in standalone sessions. Self registers [the extension defaults](lib/legion/extensions/agentic/self/settings.rb)
+on load, including when a session starts before extension discovery. Each operation
+reads the active profile through the native settings helper. Partial overrides
+survive reload, and parallel requests can use independent overlays.
+The example below requires three independent reports for an inferred need,
+disables the clarification bonus, and shortens the method replay window.
+
+```yaml
+extensions:
+  agentic:
+    self:
+      initiative:
+        min_inferred_support: 3
+        clarification_weight: 0.0
+      competence:
+        max_history: 80
+        calibration_alpha: 0.15
+        max_knowledge_domains: 20
+        confidence_thresholds:
+          high: 0.75
+      metacognition:
+        snapshot_ttl: 0
+        max_snapshots: 10
+      tick_metrics:
+        mesh_scale: 30
+      personality:
+        default_trait_value: 0.45
+        signal_weights:
+          curiosity_intensity: 0.2
+        partner_weights:
+          partner_engagement_frequency: 0.1
+      relationship_arc:
+        chapter_stages:
+          developing: established
+```
+
+| Section | Default behavior and limits |
+| --- | --- |
+| `initiative` | `max_needs` 32, `max_history` 128, `max_options` 16 and `max_support` 64 are ceilings. `min_explicit_support` starts at 1 and `min_inferred_support` at 2. Both can increase up to `max_support`. `clarification_weight` scales Affect's bonus from 0 to 1. |
+| `competence` | Keep up to 200 recent outcomes and 100 method labels. `initial` 0.5 must sit between `floor` 0.05 and `ceiling` 0.99. `calibration_alpha` 0.1 controls the effect of each measured outcome. The state cutoffs are 0.2, 0.5 and 0.8. |
+| `identity` | New dimensions use `initial_mean` 0.5 and `initial_variance` 0.1. `empty_entropy` is 0.5. `observation_alpha` 0.1 updates the measured baseline. Entropy uses `minimum_sigma` 0.1 and `deviation_scale` 3.0. `low_entropy` 0.2 and `high_entropy` 0.7 define the normal range. Maturity changes at 10, 100 and 1,000 observations. |
+| `metacognition` | `max_snapshots` 50, `snapshot_ttl` 30 seconds, `history_limit` 10, `health_trend_limit` 20 and `active_drive_limit` 3. Registry entries start at `initial_health_score` 1.0. Scores below `health_thresholds.fair` 0.4 count as degraded. |
+| `tick_metrics` | Counts reach a full signal at 10 novel items, 20 mesh messages, 10 empathy models or 5 conflicts. `partner_message_minimum` defaults to 1. |
+| `personality` | `default_trait_value` 0.5 seeds new profiles and supplies missing comparison traits. `compatibility_thresholds` controls the comparison label. `trait_alpha` 0.02 controls smoothing. `formation_threshold` defaults to 100 observations. `signal_weights` and `partner_weights` accept only known signal names. Partner measurements must exceed `partner_signal_threshold` 0.3. |
+| `reflection` | `initial_category_score` 1.0 applies to unmeasured categories. `drop_thresholds` and `severity_weights` control severity. `recent_limit` defaults to 10 items. Monitor cutoffs and `health_weights` control local reflection and health. Keep at most 100 reflections and 20 measurements. `trend_samples` defaults to 5. |
+| `relationship_arc` | Use relative `health_weights`, up to 200 milestones and chapter thresholds of 3, 10 and 25 milestones. The default `chapter_stages` are forming, established and deep. `health_baselines` supply missing measurements. |
+
+In `competence`, `confidence_thresholds` sets the low, moderate, high and very high
+cutoffs for both capabilities and knowledge domains. Strengths exceed the high
+cutoff and weaknesses fall below the low cutoff. `calibration_thresholds` sets
+the maximum mean error for excellent, good, fair and poor calibration. Updated
+bands reclassify measured evidence immediately.
+
+`max_knowledge_domains` defaults to 50. `initial_depth` and `initial_breadth` start
+at zero. `knowledge_thresholds` controls transitions to aware, familiar and expert
+at 0.2, 0.5 and 0.8 respectively. The familiar threshold also determines whether
+the agent knows the domain. `knowledge_gap_threshold` marks depths below 0.3 by
+default. Lowering the capacity preserves existing domains.
+
+Each relationship chapter requires both its milestone count and its bond stage.
+Stage requirements must follow the order initial, forming, established and deep.
+Adjacent chapters may require the same stage. A higher requirement leaves an
+already reached chapter intact.
+
+[Self’s settings file](lib/legion/extensions/agentic/self/settings.rb) defines the default
+weights. Signal names, trait directions and snapshot limits stay fixed. For each trait,
+Self computes a weighted average of the observed signals. It scales the smoothing step
+by their combined weight relative to the same signals at default weights. The step
+cannot exceed one. A zero weight skips that signal.
+
+For example, lowering `partner_engagement_frequency` from 0.2 to 0.1 halves the change
+in extraversion when it is the only signal for that trait. Earlier observations keep
+their recorded values. Reflection and relationship health use relative weights
+normalized by their sum.
+
+Zero disables new knowledge domains, metacognitive snapshot retention or a
+result list when applied to its respective limit. A zero snapshot lifetime
+forces a fresh introspection. Learning windows require positive integers.
+Fractional weights must be
+finite and between zero and one, with at least one positive entry per group.
+Thresholds must remain ordered. Invalid settings raise `ArgumentError`.
+A tighter limit on initiative history rejects an oversized request in full, so
+a refusal cannot fall out of consideration. Existing snapshots retain their
+schema and original read limits. Shorter history limits apply on the next write
+to each history. Configuration cannot change owner matching, eligible tick
+fields, receipt validation, rejection handling or private-session model opt-outs.
+
+## Identity maintenance
+
+Move `token_scope`, `rotation_enabled` and `rotation_buffer_days` from
+`identity.entra` to `extensions.agentic.self.identity.entra`. The default token
+scope is `https://graph.microsoft.com/.default`. Rotation starts disabled and
+the warning window defaults to 30 days. A zero-day window is valid. The tenant
+ID stays at `identity.entra.tenant_id`. The optional RBAC provider owns
+`rbac.entra.group_map` and `rbac.entra.default_role`. Without that provider,
+Self uses `standalone_role`, which defaults to `governance-observer`.
+
+A provider-supplied expiry takes precedence over `token_ttl`, which defaults to
+3,600 seconds when the provider omits the expiry. `token_refresh_buffer` defaults
+to 300 seconds. Set it to zero to refresh only after expiry.
+
+The same Self section accepts `orphan_check_interval` and
+`credential_refresh_interval` in positive whole seconds. The identity timers
+skip work while Data is disconnected. Enabling rotation still requires manual
+Graph administration.
+
 ## Actors
 
-- `Self::DefaultModeNetwork::Actors::Idle` — interval actor, activates DMN during idle periods
-- `Self::Identity::Actors::CredentialRefresh` — interval actor, refreshes Entra ID credentials
-- `Self::Identity::Actors::OrphanCheck` — runs every 14400s (4hr), checks for orphaned workers
-- `Self::NarrativeIdentity::Actors::NarrativeDecay` — interval actor, decays narrative identity strength
-- `Self::SelfTalk::Actors::VolumeDecay` — runs every 300s, decays inner voice volumes
+- `Self::DefaultModeNetwork::Actor::Idle` — interval actor, activates DMN during idle periods
+- `Self::Identity::Actor::CredentialRefresh` — checks credentials every six hours by default
+- `Self::Identity::Actor::OrphanCheck` — runs every 14400s (4hr), checks for orphaned workers
+- `Self::NarrativeIdentity::Actor::NarrativeDecay` — interval actor, decays narrative identity strength
+- `Self::SelfTalk::Actor::VolumeDecay` — runs every 300s, decays inner voice volumes
 
 ## Dependencies
 
-Runtime: `legion-cache`, `legion-crypt`, `legion-data`, `legion-json`, `legion-logging`, `legion-settings`, `legion-transport`, `faraday ~> 2.0` (for Identity Microsoft Graph API calls).
+The gem requires `legion-cache`, `legion-crypt`, `legion-data >= 1.11.12`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service.
+
+Initiative selection uses `lex-agentic-affect`, `lex-agentic-learning`,
+`lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.7
+reads `extensions.coldstart` to determine how many accepted observations count toward imprint.
 
 ## Installation
 
@@ -52,7 +276,8 @@ gem 'lex-agentic-self'
 
 ```bash
 bundle install
-bundle exec rspec
+mkdir -p tmp
+bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt
 bundle exec rubocop
 ```
 

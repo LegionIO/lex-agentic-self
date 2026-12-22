@@ -14,14 +14,14 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions 
   describe '.compute_entropy' do
     it 'returns 0.5 for empty observations' do
       model = described_class.new_identity_model
-      expect(described_class.compute_entropy({}, model)).to eq(0.5)
+      expect(described_class.compute_entropy(observations: {}, model: model)).to eq(0.5)
     end
 
     it 'returns low entropy for observations matching baseline' do
       model = described_class.new_identity_model
       model[:communication_cadence][:observations] = 50
       obs = { communication_cadence: 0.5 }
-      entropy = described_class.compute_entropy(obs, model)
+      entropy = described_class.compute_entropy(observations: obs, model: model)
       expect(entropy).to be < 0.3
     end
 
@@ -30,7 +30,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions 
       model[:communication_cadence][:observations] = 50
       model[:communication_cadence][:variance] = 0.1
       obs = { communication_cadence: 1.0 }
-      entropy = described_class.compute_entropy(obs, model)
+      entropy = described_class.compute_entropy(observations: obs, model: model)
       expect(entropy).to be > 0.3
     end
 
@@ -42,18 +42,18 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions 
       end
 
       it 'assigns one-third entropy to a one-sigma deviation' do
-        entropy = described_class.compute_entropy({ communication_cadence: 0.4 }, model)
+        entropy = described_class.compute_entropy(observations: { communication_cadence: 0.4 }, model: model)
         expect(entropy).to be_within(0.000001).of(1.0 / 3)
       end
 
       it 'assigns maximum entropy to a three-sigma deviation' do
-        entropy = described_class.compute_entropy({ communication_cadence: 1.0 }, model)
+        entropy = described_class.compute_entropy(observations: { communication_cadence: 1.0 }, model: model)
         expect(entropy).to be_within(0.000001).of(1.0)
       end
 
       it 'averages standardized deviations across observed dimensions' do
         model[:vocabulary_patterns].merge!(mean: 0.1, variance: 0.01, observations: 50)
-        entropy = described_class.compute_entropy({ communication_cadence: 0.4, vocabulary_patterns: 0.4 }, model)
+        entropy = described_class.compute_entropy(observations: { communication_cadence: 0.4, vocabulary_patterns: 0.4 }, model: model)
         expect(entropy).to be_within(0.000001).of(2.0 / 3)
       end
     end
@@ -66,31 +66,31 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions 
       end
 
       it 'returns zero entropy for an exact match' do
-        expect(described_class.compute_entropy({ communication_cadence: 0.5 }, model)).to eq(0.0)
+        expect(described_class.compute_entropy(observations: { communication_cadence: 0.5 }, model: model)).to eq(0.0)
       end
 
       it 'keeps small deviations finite using the existing minimum scale' do
-        entropy = described_class.compute_entropy({ communication_cadence: 0.55 }, model)
+        entropy = described_class.compute_entropy(observations: { communication_cadence: 0.55 }, model: model)
         expect(entropy).to be_within(0.000001).of(1.0 / 6)
       end
 
       it 'still detects large deviations' do
-        expect(described_class.compute_entropy({ communication_cadence: 1.0 }, model)).to eq(1.0)
+        expect(described_class.compute_entropy(observations: { communication_cadence: 1.0 }, model: model)).to eq(1.0)
       end
     end
   end
 
   describe '.classify_entropy' do
     it 'classifies high entropy' do
-      expect(described_class.classify_entropy(0.8)).to eq(:high_entropy)
+      expect(described_class.classify_entropy(entropy: 0.8)).to eq(:high_entropy)
     end
 
     it 'classifies low entropy' do
-      expect(described_class.classify_entropy(0.1)).to eq(:low_entropy)
+      expect(described_class.classify_entropy(entropy: 0.1)).to eq(:low_entropy)
     end
 
     it 'classifies normal entropy' do
-      expect(described_class.classify_entropy(0.5)).to eq(:normal)
+      expect(described_class.classify_entropy(entropy: 0.5)).to eq(:normal)
     end
   end
 end

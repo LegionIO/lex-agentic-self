@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -14,7 +16,7 @@ module Legion
                 observed = (tick_results.is_a?(Hash) && !tick_results.empty?) ||
                            (subsystem_states.is_a?(Hash) && !subsystem_states.empty?)
                 model = if snapshot_store.stale? || observed
-                          fresh = Helpers::SelfModel.build(
+                          fresh = Legion::Extensions::Agentic::Self::Metacognition::Helpers::SelfModel.build(
                             subsystem_states: subsystem_states,
                             tick_results:     tick_results
                           )
@@ -30,7 +32,7 @@ module Legion
 
               def self_narrative(tick_results: {}, subsystem_states: {}, **)
                 model = introspect(tick_results: tick_results, subsystem_states: subsystem_states)
-                prose = Helpers::NarratorBridge.narrate_self_model(model)
+                prose = Legion::Extensions::Agentic::Self::Metacognition::Helpers::NarratorBridge.narrate_self_model(model)
 
                 {
                   prose:     prose,
@@ -45,8 +47,8 @@ module Legion
                 sym = subsystem.to_sym
                 ext_sym = sym.to_s.split('_').map(&:capitalize).join.to_sym
 
-                loaded = Helpers::SelfModel.extension_loaded?(ext_sym)
-                category = Helpers::Constants::EXTENSION_CAPABILITIES[ext_sym] || :unknown
+                loaded = Legion::Extensions::Agentic::Self::Metacognition::Helpers::SelfModel.extension_loaded?(ext_sym)
+                category = Legion::Extensions::Agentic::Self::Metacognition::Helpers::Constants::EXTENSION_CAPABILITIES[ext_sym] || :unknown
 
                 latest = snapshot_store.latest
                 state = latest&.dig(:subsystems, sym)
@@ -71,7 +73,7 @@ module Legion
                 }
               end
 
-              def health_trend(limit: 20, **)
+              def health_trend(limit: Legion::Extensions::Agentic::Self.settings[:metacognition][:health_trend_limit], **)
                 {
                   trend:     snapshot_store.health_trend(limit: limit),
                   snapshots: snapshot_store.size,
@@ -99,7 +101,7 @@ module Legion
               private
 
               def snapshot_store
-                @snapshot_store ||= Helpers::SnapshotStore.new
+                @snapshot_store ||= Legion::Extensions::Agentic::Self::Metacognition::Helpers::SnapshotStore.new
               end
 
               def capability_summary

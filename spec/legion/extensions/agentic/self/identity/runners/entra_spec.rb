@@ -2,19 +2,6 @@
 
 require 'legion/extensions/agentic/self/identity/runners/entra'
 
-# Minimal stubs for Legion::Logging so the runner can call it without the full framework
-unless defined?(Legion::Logging)
-  module Legion
-    module Logging
-      module_function
-
-      def debug(*); end
-      def info(*); end
-      def warn(*); end
-    end
-  end
-end
-
 RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
   # Thin host class that includes the runner module so we can call runner methods directly
   let(:host_class) do
@@ -53,10 +40,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
     model_double
   end
 
-  # Helper: stub Legion::Data and the DigitalWorker model constant so `defined?` guards pass
   def stub_data_model(model_double)
-    stub_const('Legion::Data', Module.new)
-    stub_const('Legion::Data::Model', Module.new)
+    allow(client).to receive(:data_connected?).and_return(true)
     stub_const('Legion::Data::Model::DigitalWorker', model_double)
   end
 
@@ -102,7 +87,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
       end
     end
 
-    context 'when Legion::Data is not available' do
+    context 'when Data is disconnected' do
       it 'returns valid: false because find_worker returns nil' do
         result = client.validate_worker_identity(worker_id: 'worker-abc')
 
@@ -139,19 +124,16 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
       end
     end
 
+    around do |example|
+      Legion::Settings.with_overlay(identity: { entra: { tenant_id: 'tenant-1' } }) { example.run }
+    end
+
     context 'with token and JWKS support' do
       let(:claims) { { sub: 'worker-abc', iss: 'https://login.microsoftonline.com/tenant-1/v2.0' } }
 
       before do
         stub_data_model(build_model_double)
-        jwt_mod = Module.new do
-          def self.verify_with_jwks(*, **)
-            nil
-          end
-        end
-        stub_const('Legion::Crypt::JWT', jwt_mod)
         allow(Legion::Crypt::JWT).to receive(:verify_with_jwks).and_return(claims)
-        allow(client).to receive(:resolve_tenant_id).and_return('tenant-1')
       end
 
       it 'validates the token via JWKS' do
@@ -174,17 +156,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
     context 'when token is expired' do
       before do
         stub_data_model(build_model_double)
-        jwt_mod = Module.new do
-          def self.verify_with_jwks(*, **)
-            nil
-          end
-        end
-        stub_const('Legion::Crypt::JWT', jwt_mod)
-        stub_const('Legion::Crypt::JWT::Error', Class.new(StandardError))
-        stub_const('Legion::Crypt::JWT::ExpiredTokenError', Class.new(Legion::Crypt::JWT::Error))
         allow(Legion::Crypt::JWT).to receive(:verify_with_jwks)
           .and_raise(Legion::Crypt::JWT::ExpiredTokenError, 'token has expired')
-        allow(client).to receive(:resolve_tenant_id).and_return('tenant-1')
       end
 
       it 'returns valid false with token_expired error' do
@@ -197,18 +170,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
     context 'when token signature is invalid' do
       before do
         stub_data_model(build_model_double)
-        jwt_mod = Module.new do
-          def self.verify_with_jwks(*, **)
-            nil
-          end
-        end
-        stub_const('Legion::Crypt::JWT', jwt_mod)
-        stub_const('Legion::Crypt::JWT::Error', Class.new(StandardError))
-        stub_const('Legion::Crypt::JWT::ExpiredTokenError', Class.new(Legion::Crypt::JWT::Error))
-        stub_const('Legion::Crypt::JWT::InvalidTokenError', Class.new(Legion::Crypt::JWT::Error))
         allow(Legion::Crypt::JWT).to receive(:verify_with_jwks)
           .and_raise(Legion::Crypt::JWT::InvalidTokenError, 'signature verification failed')
-        allow(client).to receive(:resolve_tenant_id).and_return('tenant-1')
       end
 
       it 'returns valid false with token_invalid error' do
@@ -221,17 +184,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
     context 'when no tenant_id configured' do
       before do
         stub_data_model(build_model_double)
-        jwt_mod = Module.new do
-          def self.verify_with_jwks(*, **)
-            nil
-          end
-        end
-        stub_const('Legion::Crypt::JWT', jwt_mod)
-        allow(client).to receive(:resolve_tenant_id).and_return(nil)
       end
 
       it 'returns valid false with no tenant_id error' do
-        result = client.validate_worker_identity(worker_id: 'worker-abc', token: 'jwt-token')
+        result = Legion::Settings.with_overlay(identity: { entra: { tenant_id: nil } }) do
+          client.validate_worker_identity(worker_id: 'worker-abc', token: 'jwt-token')
+        end
         expect(result[:valid]).to be false
         expect(result[:error]).to eq('no tenant_id configured')
       end
@@ -255,10 +213,38 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
       require 'legion/extensions/agentic/self/identity/helpers/token_cache'
       Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.clear_all
       stub_const('Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets', vault_secrets_mod)
-      allow(client).to receive(:resolve_tenant_id).and_return('tenant-123')
     end
 
     after { Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.clear_all }
+
+    it 'uses the identity provider tenant and the nested Self token scope' do
+      response = instance_double(Faraday::Response, success?: true, body: Legion::JSON.dump({ access_token: 'synthetic', expires_in: 300 }))
+      expect(Faraday).to receive(:post).with('https://login.microsoftonline.com/tenant-123/oauth2/v2.0/token',
+                                             hash_including(scope: 'custom-scope')).and_return(response)
+      overrides = { agentic: { self: { identity: { entra: { token_scope: 'custom-scope' } } } } }
+      Legion::Settings.with_overlay(extensions: overrides, identity: { entra: { tenant_id: 'tenant-123', token_scope: 'ignored' } }) do
+        expect(client.refresh_access_token(worker_id: 'w1')).to include(refreshed: true)
+      end
+    end
+
+    it 'honors a zero refresh buffer and respects the provider lifetime over the configured default' do
+      missing = instance_double(Faraday::Response, success?: true, body: Legion::JSON.dump({ access_token: 'synthetic' }))
+      expired = instance_double(Faraday::Response, success?: true, body: Legion::JSON.dump({ access_token: 'synthetic', expires_in: 0 }))
+      expect(Faraday).to receive(:post).twice.and_return(missing, expired)
+      overrides = { agentic: { self: { identity: { entra: { token_ttl: 45, token_refresh_buffer: 0 } } } } }
+      Legion::Settings.with_overlay(extensions: overrides, identity: { entra: { tenant_id: 'test' } }) do
+        result = client.refresh_access_token(worker_id: 'w1')
+        expect(result[:expires_at] - Time.now).to be_within(2).of(45)
+        expect(client.refresh_access_token(worker_id: 'w1')[:source]).to eq(:cache)
+        client.refresh_access_token(worker_id: 'w1', force: true)
+        expect(Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.fetch(worker_id: 'w1')).to be_nil
+      end
+    end
+
+    it 'surfaces a malformed helper contract' do
+      allow(vault_secrets_mod).to receive(:read_client_secret).and_raise(NoMethodError)
+      expect { client.refresh_access_token(worker_id: 'w1') }.to raise_error(NoMethodError)
+    end
 
     it 'returns cached token when available and not expiring' do
       Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.store(worker_id: 'w1', token: 'cached', expires_in: 3600)
@@ -277,8 +263,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
     end
 
     it 'returns error when no tenant_id' do
-      allow(client).to receive(:resolve_tenant_id).and_return(nil)
-      result = client.refresh_access_token(worker_id: 'w1')
+      result = Legion::Settings.with_overlay(identity: { entra: { tenant_id: nil } }) do
+        client.refresh_access_token(worker_id: 'w1')
+      end
       expect(result[:error]).to eq('no_tenant_id')
     end
   end
@@ -288,20 +275,6 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
   # ---------------------------------------------------------------------------
 
   describe '#rotate_client_secret' do
-    before do
-      stub_const('Legion::Settings', Class.new do
-        def self.dig(*keys)
-          map = {
-            %i[identity entra rotation_enabled]     => false,
-            %i[identity entra rotation_buffer_days] => 30
-          }
-          map[keys]
-        end
-
-        def self.[](_key) = {}
-      end)
-    end
-
     it 'returns no action when no expiry tracked' do
       vault_mod = Module.new do
         def self.read_client_secret(**) = { client_secret: 'val' }
@@ -339,19 +312,19 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
       expect(result[:days_remaining]).to be > 30
     end
 
-    context 'when rotation_enabled is true and secret is expiring (fix 5)' do
-      before do
-        stub_const('Legion::Settings', Class.new do
-          def self.dig(*keys)
-            map = {
-              %i[identity entra rotation_enabled]     => true,
-              %i[identity entra rotation_buffer_days] => 30
-            }
-            map[keys]
-          end
+    it 'respects explicit false and a zero-day buffer in the Self namespace' do
+      allow(Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets).to receive(:read_client_secret)
+        .and_return({ client_secret_expires_at: (Time.now + 86_400).iso8601 })
+      overrides = { agentic: { self: { identity: { entra: { rotation_enabled: false, rotation_buffer_days: 0 } } } } }
+      Legion::Settings.with_overlay(extensions: overrides, identity: { entra: { rotation_enabled: true } }) do
+        expect(client.rotate_client_secret(worker_id: 'w1')).to include(rotated: false, action_required: false)
+      end
+    end
 
-          def self.[](_key) = {}
-        end)
+    context 'when rotation_enabled is true and secret is expiring' do
+      around do |example|
+        overrides = { agentic: { self: { identity: { entra: { rotation_enabled: true } } } } }
+        Legion::Settings.with_overlay(extensions: overrides) { example.run }
       end
 
       it 'emits a warning log when graph api rotation is not implemented' do
@@ -363,7 +336,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
         stub_const('Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets', vault_mod)
 
         warned = false
-        allow(Legion::Logging).to receive(:warn) do |msg|
+        logger = double('log')
+        allow(client).to receive(:log).and_return(logger)
+        allow(logger).to receive(:warn) do |msg|
           warned = true if msg.include?('graph_api_rotation_not_implemented') ||
                            msg.include?('Graph API rotation is not yet implemented')
         end
@@ -384,7 +359,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
         end
         stub_const('Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets', vault_mod)
 
-        expect(Legion::Logging).not_to receive(:warn).with(a_string_including('not yet implemented'))
+        expect(client.log).not_to receive(:warn).with(a_string_including('not yet implemented'))
 
         result = client.rotate_client_secret(worker_id: 'w1', dry_run: true)
         expect(result[:dry_run]).to be true
@@ -444,6 +419,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
         result = client.sync_owner(worker_id: 'worker-abc')
         expect(result[:source]).to eq(:graph_api)
         expect(result[:synced]).to be true
+      end
+
+      it 'reports an unchanged owner accurately' do
+        allow(@conn).to receive(:get)
+          .and_return(double(success?: true, body: { 'value' => [{ 'id' => worker_record[:owner_msid] }] }))
+        expect(client.sync_owner(worker_id: 'worker-abc')).to include(synced: true, changed: false)
       end
 
       it 'returns source: :local when Graph API call fails' do
@@ -562,7 +543,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
   # ---------------------------------------------------------------------------
 
   describe '#check_orphans' do
-    context 'when Legion::Data is not available' do
+    context 'when Data is disconnected' do
       it 'returns empty orphans with source: :unavailable' do
         result = client.check_orphans
 
@@ -659,22 +640,21 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
       }
     end
 
-    before do
-      stub_const('Legion::Settings', Class.new do
-        def self.dig(*keys)
-          map = {
-            %i[rbac entra group_map]    => {
-              '00000000-0000-0000-0000-000000000001' => 'admin',
-              '00000000-0000-0000-0000-000000000002' => 'governance-council',
-              '00000000-0000-0000-0000-000000000003' => 'owner'
-            },
-            %i[rbac entra default_role] => 'governance-observer'
-          }
-          map[keys]
-        end
+    around do |example|
+      policy = { group_map: group_map.transform_keys(&:to_sym), default_role: 'governance-observer' }
+      Legion::Settings.with_overlay(rbac: { entra: policy }) { example.run }
+    end
 
-        def self.[](_key) = {}
-      end)
+    it 'respects the role configured by the host RBAC provider' do
+      Legion::Settings.with_overlay(rbac: { entra: { default_role: 'reader' } }) do
+        expect(client.resolve_governance_roles(groups: [])[:roles]).to eq(['reader'])
+      end
+    end
+
+    it 'preserves the standalone role without an RBAC provider' do
+      Legion::Settings.with_overlay(rbac: { entra: nil }) do
+        expect(client.resolve_governance_roles(groups: [])[:roles]).to eq(['governance-observer'])
+      end
     end
 
     it 'returns matched role for known group OID' do

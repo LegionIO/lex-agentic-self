@@ -57,7 +57,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Personality::Helpers::TraitMod
     end
 
     it 'returns true after enough observations' do
-      Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::FORMATION_THRESHOLD.times do
+      Legion::Extensions::Agentic::Self.default_settings[:personality][:formation_threshold].times do
         model.update(curiosity_intensity: 0.7)
       end
       expect(model.formed?).to be true

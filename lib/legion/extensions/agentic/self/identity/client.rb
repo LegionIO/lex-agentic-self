@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/self/identity/helpers/dimensions'
 require 'legion/extensions/agentic/self/identity/helpers/fingerprint'
 require 'legion/extensions/agentic/self/identity/runners/identity'
@@ -10,10 +11,11 @@ module Legion
       module Self
         module Identity
           class Client
-            include Runners::Identity
+            include Legion::Logging::Helper
+            include Legion::Extensions::Agentic::Self::Identity::Runners::Identity
 
             def initialize(**)
-              @identity_fingerprint = Helpers::Fingerprint.new
+              @identity_fingerprint = Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint.new
             end
 
             private

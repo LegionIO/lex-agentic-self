@@ -1,206 +1,110 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer do
+  let(:turns) do
+    [
+      { voice_name: 'Analyst', voice_id: 'uuid-1', position: :support, content: 'The evidence supports this.' },
+      { voice_name: 'Critic', voice_id: 'uuid-2', position: :oppose, content: 'The risk is high.' }
+    ]
+  end
+
+  def reply(content:)
+    Legion::LLM::Inference::Response.build(
+      request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: content }
+    )
+  end
+
+  before do
+    allow(Legion::LLM).to receive(:started?).and_return(true)
+  end
+
   describe '.available?' do
-    context 'when Legion::LLM is not defined' do
-      it 'returns false' do
-        hide_const('Legion::LLM')
-        expect(described_class.available?).to be false
-      end
+    it 'uses the native helper for service status and one-shot chat' do
+      expect(described_class.method(:llm_connected?).owner).to be(Legion::LLM::Helper)
+      expect(described_class.method(:llm_chat).owner).to be(Legion::LLM::Helper)
+      expect(described_class.available?).to be(true)
     end
 
-    context 'when Legion::LLM is defined but not started' do
-      it 'returns false' do
-        llm_double = double('Legion::LLM', started?: false)
-        stub_const('Legion::LLM', llm_double)
-        expect(described_class.available?).to be false
-      end
+    it 'skips both requests while the service is offline' do
+      allow(Legion::LLM).to receive(:started?).and_return(false)
+      expect(Legion::LLM).not_to receive(:chat)
+      expect(described_class.available?).to be(false)
+      expect(described_class.generate_turn(voice_type: :critic, topic: 'Release', prior_turns: [])).to be_nil
+      expect(described_class.summarize_dialogue(topic: 'Release', turns: turns)).to be_nil
     end
 
-    context 'when Legion::LLM is started' do
-      it 'returns true' do
-        llm_double = double('Legion::LLM', started?: true)
-        stub_const('Legion::LLM', llm_double)
-        expect(described_class.available?).to be true
-      end
-    end
-
-    context 'when Legion::LLM raises an error' do
-      it 'returns false' do
-        llm_double = double('Legion::LLM')
-        allow(llm_double).to receive(:respond_to?).and_raise(StandardError)
-        stub_const('Legion::LLM', llm_double)
-        expect(described_class.available?).to be false
-      end
+    it 'propagates failures while checking service readiness' do
+      allow(Legion::LLM).to receive(:started?).and_raise(IOError, 'status failed')
+      expect { described_class.available? }.to raise_error(IOError, 'status failed')
     end
   end
 
   describe '.generate_turn' do
-    let(:prior_turns) do
-      [
-        { voice_name: 'Analyst', voice_id: 'uuid-1', position: :support,  content: 'The data supports this.' },
-        { voice_name: 'Critic',  voice_id: 'uuid-2', position: :oppose,   content: 'There are serious risks.' }
-      ]
+    it 'reads the completed assistant message from one attributed request' do
+      response = reply(content: "POSITION: oppose\nCONTENT: The risks outweigh the benefits here.")
+      client = "lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}"
+      expect(Legion::LLM).to receive(:chat).once.with(hash_including(
+                                                        message: a_string_including('Release', 'critic', 'The evidence supports this.', 'The risk is high.'),
+                                                        system: described_class::SYSTEM_PROMPT, debate: false, tools: [], tool_choice: { mode: :none },
+                                                        caller: hash_including(extension: 'lex-agentic-self', mode: :self_talk, phase: 'self_talk',
+                                                                               operation: :generate_turn, class: described_class.name,
+                                                                               client: client, user_agent: client,
+                                                                               requested_by: { type: :service, identity: 'gaia:mind', credential: :internal })
+                                                      )).and_return(response)
+
+      result = described_class.generate_turn(voice_type: :critic, topic: 'Release', prior_turns: turns, system: 'override', tools: ['override'])
+      expect(result).to eq(position: :oppose, content: 'The risks outweigh the benefits here.')
     end
 
-    context 'when LLM returns a valid formatted response' do
-      it 'returns content and position hash' do
-        response_double = double('response', content: "POSITION: oppose\nCONTENT: The risks outweigh the benefits here.")
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
-        stub_const('Legion::LLM', llm_double)
-
-        result = described_class.generate_turn(
-          voice_type:  :critic,
-          topic:       'Should we proceed with the plan?',
-          prior_turns: prior_turns
-        )
-
-        expect(result).to be_a(Hash)
-        expect(result[:content]).to eq('The risks outweigh the benefits here.')
-        expect(result[:position]).to eq(:oppose)
-      end
+    it 'accepts a support position on the first turn' do
+      allow(Legion::LLM).to receive(:chat).and_return(reply(content: "POSITION: support\nCONTENT: Proceed."))
+      result = described_class.generate_turn(voice_type: :encourager, topic: 'Release', prior_turns: [])
+      expect(result).to eq(position: :support, content: 'Proceed.')
     end
 
-    context 'when LLM returns a support position' do
-      it 'parses support correctly' do
-        response_double = double('response', content: "POSITION: support\nCONTENT: I think we should go forward.")
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
-        stub_const('Legion::LLM', llm_double)
-
-        result = described_class.generate_turn(
-          voice_type:  :encourager,
-          topic:       'Should we proceed?',
-          prior_turns: []
-        )
-
-        expect(result[:position]).to eq(:support)
-      end
+    it 'leaves missing, blank and unparseable answers to the dialogue engine' do
+      allow(Legion::LLM).to receive(:chat).and_return(nil, reply(content: nil), reply(content: ' '), reply(content: 'No position.'))
+      4.times { expect(described_class.generate_turn(voice_type: :analyst, topic: 'Release', prior_turns: [])).to be_nil }
     end
 
-    context 'when LLM returns unparseable response' do
-      it 'returns nil' do
-        response_double = double('response', content: 'This is not formatted correctly.')
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
-        stub_const('Legion::LLM', llm_double)
-
-        result = described_class.generate_turn(
-          voice_type:  :analyst,
-          topic:       'test',
-          prior_turns: []
-        )
-
-        expect(result).to be_nil
-      end
+    it 'propagates the original provider failure' do
+      error = Legion::LLM::ProviderError.new('unavailable')
+      allow(Legion::LLM).to receive(:chat).and_raise(error)
+      expect { described_class.generate_turn(voice_type: :critic, topic: 'Release', prior_turns: []) }
+        .to(raise_error { |raised| expect(raised).to equal(error) })
     end
 
-    context 'when LLM returns nil' do
-      it 'returns nil' do
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(nil)
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
-        stub_const('Legion::LLM', llm_double)
-
-        result = described_class.generate_turn(voice_type: :analyst, topic: 'test', prior_turns: [])
-        expect(result).to be_nil
-      end
-    end
-
-    context 'when an error occurs' do
-      it 'returns nil and logs a warning' do
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_raise(StandardError, 'timeout')
-        stub_const('Legion::LLM', llm_double)
-
-        expect(Legion::Logging).to receive(:warn).with(/self_talk:llm.*generate_turn failed/)
-        result = described_class.generate_turn(voice_type: :critic, topic: 'test', prior_turns: [])
-        expect(result).to be_nil
-      end
+    it 'surfaces a broken chat contract' do
+      allow(Legion::LLM).to receive(:chat).and_raise(NoMethodError, 'wrong signature')
+      expect { described_class.generate_turn(voice_type: :critic, topic: 'Release', prior_turns: []) }.to raise_error(NoMethodError, 'wrong signature')
     end
   end
 
   describe '.summarize_dialogue' do
-    let(:turns) do
-      [
-        { voice_name: 'Analyst', voice_id: 'uuid-1', position: :support,  content: 'Evidence is strong.' },
-        { voice_name: 'Critic',  voice_id: 'uuid-2', position: :oppose,   content: 'Too risky.' },
-        { voice_name: 'Pragmatist', voice_id: 'uuid-3', position: :clarify, content: 'Let us scope this down.' }
-      ]
+    it 'reads a recommendation and summary from one completed response' do
+      response = reply(content: "RECOMMENDATION: abstain\nSUMMARY: The dialogue was split. A smaller scope was suggested.")
+      expect(Legion::LLM).to receive(:chat).once.with(hash_including(
+                                                        message: a_string_including('Release', 'Analyst', 'Critic'), system: described_class::SYSTEM_PROMPT,
+                                                        debate: false, tools: [], tool_choice: { mode: :none },
+                                                        caller: hash_including(mode: :self_talk, phase: 'self_talk', operation: :summarize_dialogue)
+                                                      )).and_return(response)
+      expect(described_class.summarize_dialogue(topic: 'Release', turns: turns))
+        .to eq(recommendation: :abstain, summary: 'The dialogue was split. A smaller scope was suggested.')
     end
 
-    context 'when LLM returns a valid formatted response' do
-      it 'returns summary and recommendation hash' do
-        response_double = double('response',
-                                 content: "RECOMMENDATION: abstain\nSUMMARY: The dialogue was split. A smaller scope was suggested.")
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
-        stub_const('Legion::LLM', llm_double)
-
-        result = described_class.summarize_dialogue(topic: 'Should we proceed?', turns: turns)
-
-        expect(result).to be_a(Hash)
-        expect(result[:recommendation]).to eq(:abstain)
-        expect(result[:summary]).to include('smaller scope')
-      end
+    it 'accepts a support recommendation' do
+      allow(Legion::LLM).to receive(:chat).and_return(reply(content: "RECOMMENDATION: support\nSUMMARY: Proceed."))
+      expect(described_class.summarize_dialogue(topic: 'Release', turns: [])).to eq(recommendation: :support, summary: 'Proceed.')
     end
 
-    context 'when LLM returns a support recommendation' do
-      it 'parses support correctly' do
-        response_double = double('response',
-                                 content: "RECOMMENDATION: support\nSUMMARY: The group agreed to move forward.")
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
-        stub_const('Legion::LLM', llm_double)
-
-        result = described_class.summarize_dialogue(topic: 'test', turns: [])
-        expect(result[:recommendation]).to eq(:support)
-      end
+    it 'returns nil when the response has no usable summary' do
+      allow(Legion::LLM).to receive(:chat).and_return(reply(content: 'No clear structure here.'), reply(content: nil))
+      2.times { expect(described_class.summarize_dialogue(topic: 'Release', turns: [])).to be_nil }
     end
 
-    context 'when LLM returns unparseable response' do
-      it 'returns nil' do
-        response_double = double('response', content: 'No clear structure here.')
-        chat_double = double('chat')
-        allow(chat_double).to receive(:with_instructions)
-        allow(chat_double).to receive(:ask).and_return(response_double)
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(chat_double)
-        stub_const('Legion::LLM', llm_double)
-
-        result = described_class.summarize_dialogue(topic: 'test', turns: [])
-        expect(result).to be_nil
-      end
-    end
-
-    context 'when an error occurs' do
-      it 'returns nil and logs a warning' do
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_raise(StandardError, 'network error')
-        stub_const('Legion::LLM', llm_double)
-
-        expect(Legion::Logging).to receive(:warn).with(/self_talk:llm.*summarize_dialogue failed/)
-        result = described_class.summarize_dialogue(topic: 'test', turns: [])
-        expect(result).to be_nil
-      end
+    it 'propagates request errors' do
+      allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'network error')
+      expect { described_class.summarize_dialogue(topic: 'Release', turns: []) }.to raise_error(IOError, 'network error')
     end
   end
 end

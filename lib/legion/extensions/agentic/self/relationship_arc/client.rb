@@ -11,7 +11,7 @@ module Legion
       module Self
         module RelationshipArc
           class Client
-            include Runners::RelationshipArc
+            include Legion::Extensions::Agentic::Self::RelationshipArc::Runners::RelationshipArc
           end
         end
       end

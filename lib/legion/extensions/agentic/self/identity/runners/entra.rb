@@ -1,5 +1,17 @@
 # frozen_string_literal: true
 
+require 'faraday'
+require 'timeout'
+require 'legion/crypt'
+require 'legion/data/helper'
+require 'legion/data/settings'
+require 'legion/extensions/agentic/self/settings'
+require 'legion/extensions/agentic/self/identity/helpers/graph_client'
+require 'legion/extensions/agentic/self/identity/helpers/graph_token'
+require 'legion/extensions/agentic/self/identity/helpers/token_cache'
+require 'legion/extensions/agentic/self/identity/helpers/vault_secrets'
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -15,8 +27,12 @@ module Legion
             #   - OIDC token validation uses the public JWKS endpoint (no special permission)
             #   - Write operations (transfer ownership, disable apps) update the Legion DB
             #     and emit events; the human completes the Entra side manually
-            module Entra # rubocop:disable Legion/Extension/RunnerIncludeHelpers
-              GRAPH_API_BASE = 'https://graph.microsoft.com/v1.0'
+            module Entra
+              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
+                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              include Legion::Data::Helper
+              extend self
+
               ENTRA_JWKS_URL_TEMPLATE = 'https://login.microsoftonline.com/%<tenant_id>s/discovery/v2.0/keys'
               ENTRA_ISSUER_TEMPLATE = 'https://login.microsoftonline.com/%<tenant_id>s/v2.0'
 
@@ -30,9 +46,9 @@ module Legion
                 app_id = entra_app_id || worker[:entra_app_id]
                 return { valid: false, error: 'no entra_app_id' } unless app_id
 
-                # If a token is provided and legion-crypt has JWKS support, validate it
-                if token && defined?(Legion::Crypt::JWT) && Legion::Crypt::JWT.respond_to?(:verify_with_jwks)
-                  tid = tenant_id || resolve_tenant_id
+                # The optional identity provider owns the tenant ID.
+                if token
+                  tid = tenant_id || Legion::Settings.dig(:identity, :entra, :tenant_id)
                   return { valid: false, error: 'no tenant_id configured' } unless tid
 
                   jwks_url = format(ENTRA_JWKS_URL_TEMPLATE, tenant_id: tid)
@@ -45,7 +61,7 @@ module Legion
                     audience: app_id
                   )
 
-                  Legion::Logging.debug "[identity:entra] token validated: worker=#{worker_id} sub=#{claims[:sub]}"
+                  log.debug "[identity:entra] token validated: worker=#{worker_id}"
 
                   return {
                     valid:        true,
@@ -59,7 +75,7 @@ module Legion
                 end
 
                 # No token provided — return identity info without token validation
-                Legion::Logging.debug "[identity:entra] validate (no token): worker=#{worker_id} entra_app=#{app_id}"
+                log.debug "[identity:entra] validate (no token): worker=#{worker_id} entra_app=#{app_id}"
 
                 {
                   valid:        true,
@@ -70,10 +86,13 @@ module Legion
                   validated_at: Time.now.utc
                 }
               rescue Legion::Crypt::JWT::ExpiredTokenError => e
+                handle_exception(e, level: :warn, operation: :validate_worker_identity)
                 { valid: false, error: 'token_expired', message: e.message }
               rescue Legion::Crypt::JWT::InvalidTokenError => e
+                handle_exception(e, level: :warn, operation: :validate_worker_identity)
                 { valid: false, error: 'token_invalid', message: e.message }
               rescue Legion::Crypt::JWT::Error => e
+                handle_exception(e, level: :warn, operation: :validate_worker_identity)
                 { valid: false, error: 'token_error', message: e.message }
               end
 
@@ -89,25 +108,25 @@ module Legion
 
                 creds = resolve_graph_credentials
                 unless creds
-                  Legion::Logging.debug "[identity:entra] sync_owner fallback to local: worker=#{worker_id}"
+                  log.debug "[identity:entra] sync_owner fallback to local: worker=#{worker_id}"
                   return { synced: true, worker_id: worker_id, source: :local,
                            owner_msid: worker[:owner_msid], synced_at: Time.now.utc }
                 end
 
-                token = Helpers::GraphToken.fetch(**creds)
-                conn = Helpers::GraphClient.connection(token: token)
+                token = Legion::Extensions::Agentic::Self::Identity::Helpers::GraphToken.fetch(**creds)
+                conn = Legion::Extensions::Agentic::Self::Identity::Helpers::GraphClient.connection(token: token)
                 resp = conn.get("applications/#{entra_object_id}/owners")
 
                 unless resp.success?
-                  Legion::Logging.warn "[identity:entra] graph owner sync failed: #{resp.status}"
+                  log.warn "[identity:entra] graph owner sync failed: #{resp.status}"
                   return { synced: false, worker_id: worker_id, source: :local, owner_msid: worker[:owner_msid] }
                 end
 
                 owners = resp.body['value'] || []
                 graph_owner_msid = owners.first&.dig('id')
-                changed = graph_owner_msid && graph_owner_msid != worker[:owner_msid].to_s
+                changed = !graph_owner_msid.nil? && graph_owner_msid != worker[:owner_msid].to_s
 
-                if changed && defined?(Legion::Data::Model::DigitalWorker)
+                if changed
                   Legion::Data::Model::DigitalWorker.where(worker_id: worker_id).update(owner_msid: graph_owner_msid)
                   if defined?(Legion::Events)
                     Legion::Events.emit('worker.owner_changed', { worker_id: worker_id, old: worker[:owner_msid],
@@ -116,12 +135,13 @@ module Legion
                 end
 
                 { synced: true, source: :graph_api, worker_id: worker_id,
-                  owner_msid: graph_owner_msid || worker[:owner_msid], changed: !changed.nil?, synced_at: Time.now.utc }
-              rescue Helpers::GraphToken::GraphTokenError, Faraday::Error => e
-                Legion::Logging.warn "[identity:entra] graph sync error: #{e.message}"
+                  owner_msid: graph_owner_msid || worker[:owner_msid], changed: changed, synced_at: Time.now.utc }
+              rescue Legion::Extensions::Agentic::Self::Identity::Helpers::GraphToken::GraphTokenError, Faraday::Error => e
+                handle_exception(e, level: :warn, operation: :sync_owner)
                 { synced: false, worker_id: worker_id, source: :local, error: e.message }
               end
 
+              # The host event bus is optional in standalone clients.
               # Transfer ownership of a digital worker to a new human.
               # Updates the Legion DB record and emits an audit event.
               # The Entra app ownership change must be done by the human owner
@@ -134,10 +154,10 @@ module Legion
                 return { transferred: false, error: 'same owner' } if old_owner == new_owner_msid
 
                 # Update local record — this is the Legion side of the transfer
-                if defined?(Legion::Data) && defined?(Legion::Data::Model::DigitalWorker)
-                  dw = Legion::Data::Model::DigitalWorker.first(worker_id: worker_id)
-                  dw&.update(owner_msid: new_owner_msid, updated_at: Time.now.utc)
-                end
+                dw = Legion::Data::Model::DigitalWorker.first(worker_id: worker_id)
+                return { transferred: false, error: 'worker not found' } unless dw
+
+                dw.update(owner_msid: new_owner_msid, updated_at: Time.now.utc)
 
                 # Entra app ownership change requires Application.ReadWrite.All.
                 # Legion does not have this permission by design — the human owner
@@ -155,9 +175,8 @@ module Legion
                 }
 
                 Legion::Events.emit('worker.ownership_transferred', audit) if defined?(Legion::Events)
-                Legion::Logging.info "[identity:entra] ownership transferred (Legion DB): worker=#{worker_id} " \
-                                     "from=#{old_owner} to=#{new_owner_msid} by=#{transferred_by}"
-                Legion::Logging.warn '[identity:entra] Entra app ownership must be updated manually (requires Application.ReadWrite.All)'
+                log.info "[identity:entra] ownership transferred (Legion DB): worker=#{worker_id}"
+                log.warn '[identity:entra] Entra app ownership must be updated manually (requires Application.ReadWrite.All)'
 
                 { transferred: true }.merge(audit)
               end
@@ -168,7 +187,7 @@ module Legion
               # does not have Application.ReadWrite.All.
               # Falls back to local-only scan when Graph API credentials unavailable.
               def check_orphans(**)
-                return { orphans: [], checked: 0, source: :unavailable } unless defined?(Legion::Data) && defined?(Legion::Data::Model::DigitalWorker)
+                return { orphans: [], checked: 0, source: :unavailable } unless data_connected?
 
                 active_workers = Legion::Data::Model::DigitalWorker.where(lifecycle_state: 'active').all
                 orphans = []
@@ -177,8 +196,8 @@ module Legion
                 creds = resolve_graph_credentials
                 conn = nil
                 if creds
-                  token = Helpers::GraphToken.fetch(**creds)
-                  conn = Helpers::GraphClient.connection(token: token)
+                  token = Legion::Extensions::Agentic::Self::Identity::Helpers::GraphToken.fetch(**creds)
+                  conn = Legion::Extensions::Agentic::Self::Identity::Helpers::GraphClient.connection(token: token)
                 end
 
                 active_workers.each do |worker|
@@ -195,11 +214,11 @@ module Legion
                     auto_pause_orphan(worker, reason: orphan_reason)
                   end
                 rescue Faraday::Error => e
-                  Legion::Logging.warn "[identity:entra] graph error scanning #{worker.worker_id}: #{e.message}"
+                  handle_exception(e, level: :warn, operation: :check_worker_orphan_status)
                 end
 
                 source = conn ? :graph_api : :local
-                Legion::Logging.debug "[identity:entra] orphan check (#{source}): scanned #{active_workers.size}, skipped #{skipped}"
+                log.debug "[identity:entra] orphan check (#{source}): scanned #{active_workers.size}, skipped #{skipped}"
 
                 {
                   orphans:    orphans.map { |w| { worker_id: w.worker_id, owner_msid: w.owner_msid, reason: :entra_orphan } },
@@ -208,67 +227,71 @@ module Legion
                   source:     source,
                   checked_at: Time.now.utc
                 }
-              rescue Helpers::GraphToken::GraphTokenError => e
-                Legion::Logging.warn "[identity:entra] orphan check token error: #{e.message}"
+              rescue Legion::Extensions::Agentic::Self::Identity::Helpers::GraphToken::GraphTokenError => e
+                handle_exception(e, level: :warn, operation: :check_orphans)
                 { orphans: [], checked: 0, source: :local, error: e.message, checked_at: Time.now.utc }
               end
 
               # Map Entra security group OIDs to Legion governance roles
               def resolve_governance_roles(groups:, **)
-                group_map = Legion::Settings.dig(:rbac, :entra, :group_map) || {}
-                default_role = Legion::Settings.dig(:rbac, :entra, :default_role) || 'governance-observer'
-                matched = Array(groups).filter_map { |oid| group_map[oid] }.uniq
-                matched = [default_role] if matched.empty?
+                # RBAC owns the shared policy. Standalone Self can run without that gem.
+                rbac = Legion::Settings.dig(:rbac, :entra)
+                return { success: true, groups: groups, roles: [Legion::Extensions::Agentic::Self.settings[:identity][:entra][:standalone_role]] } unless rbac
+
+                group_map = rbac[:group_map].transform_keys(&:to_s)
+                matched = Array(groups).filter_map { |oid| group_map[oid.to_s] }.uniq
+                matched = [rbac[:default_role]] if matched.empty?
                 { success: true, groups: groups, roles: matched }
               end
 
               def refresh_access_token(worker_id:, force: false, **)
-                require_relative '../helpers/token_cache'
-
                 unless force
-                  cached = Helpers::TokenCache.fetch(worker_id: worker_id)
-                  if cached && !Helpers::TokenCache.approaching_expiry?(worker_id: worker_id)
+                  cached = Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.fetch(worker_id: worker_id)
+                  if cached && !Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.approaching_expiry?(worker_id: worker_id)
                     return { refreshed: false, worker_id: worker_id, source: :cache, expires_at: cached[:expires_at] }
                   end
                 end
 
-                secret = Helpers::VaultSecrets.read_client_secret(worker_id: worker_id)
+                secret = Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets.read_client_secret(worker_id: worker_id)
                 return { refreshed: false, worker_id: worker_id, error: 'vault_unavailable' } unless secret
 
-                tenant_id = resolve_tenant_id
+                tenant_id = Legion::Settings.dig(:identity, :entra, :tenant_id)
                 return { refreshed: false, worker_id: worker_id, error: 'no_tenant_id' } unless tenant_id
 
-                scope = Legion::Settings.dig(:identity, :entra, :token_scope) || 'https://graph.microsoft.com/.default'
+                entra = Legion::Extensions::Agentic::Self.settings[:identity][:entra]
+                ttl = entra[:token_ttl]
+                raise ArgumentError, 'invalid token_ttl' unless ttl.is_a?(Integer) && ttl >= 0
+
                 url = "https://login.microsoftonline.com/#{tenant_id}/oauth2/v2.0/token"
 
-                require 'faraday'
                 resp = Faraday.post(url, {
                                       grant_type:    'client_credentials',
                                       client_id:     secret[:client_id] || secret[:entra_app_id],
                                       client_secret: secret[:client_secret],
-                                      scope:         scope
+                                      scope:         entra[:token_scope]
                                     })
 
                 unless resp.success?
-                  Legion::Logging.warn "[identity] token refresh failed for #{worker_id}: #{resp.status}"
+                  log.warn "[identity] token refresh failed for #{worker_id}: #{resp.status}"
                   return { refreshed: false, worker_id: worker_id, error: 'token_request_failed' }
                 end
 
                 body = Legion::JSON.load(resp.body)
-                expires_in = body[:expires_in]&.to_i || 3600
-                Helpers::TokenCache.store(worker_id: worker_id, token: body[:access_token], expires_in: expires_in)
+                expires_in = body.fetch(:expires_in, ttl).to_i
+                Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.store(worker_id: worker_id, token: body[:access_token], expires_in: expires_in)
 
                 { refreshed: true, worker_id: worker_id, expires_at: Time.now + expires_in }
-              rescue StandardError => e
-                Legion::Logging.warn "[identity] token refresh error: #{e.message}"
+              rescue IOError, SystemCallError, Timeout::Error, Faraday::Error, Legion::JSON::ParseError => e
+                handle_exception(e, level: :warn, operation: :refresh_access_token)
                 { refreshed: false, worker_id: worker_id, error: e.message }
               end
 
               def rotate_client_secret(worker_id:, dry_run: false, **)
-                rotation_enabled = Legion::Settings.dig(:identity, :entra, :rotation_enabled)
-                buffer_days = Legion::Settings.dig(:identity, :entra, :rotation_buffer_days) || 30
+                entra = Legion::Extensions::Agentic::Self.settings[:identity][:entra]
+                rotation_enabled = entra[:rotation_enabled]
+                buffer_days = entra[:rotation_buffer_days]
 
-                secret = Helpers::VaultSecrets.read_client_secret(worker_id: worker_id)
+                secret = Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets.read_client_secret(worker_id: worker_id)
                 return { rotated: false, worker_id: worker_id, error: 'vault_unavailable' } unless secret
 
                 expires_at = secret[:client_secret_expires_at]
@@ -281,7 +304,7 @@ module Legion
                 end
 
                 unless rotation_enabled
-                  Legion::Logging.warn "[identity] credential expiring for #{worker_id} in #{days_remaining.round(1)} days"
+                  log.warn "[identity] credential expiring for #{worker_id} in #{days_remaining.round(1)} days"
                   if defined?(Legion::Events)
                     Legion::Events.emit('worker.credential_expiry_warning', {
                                           worker_id: worker_id, days_remaining: days_remaining.round(1)
@@ -295,13 +318,13 @@ module Legion
 
                 # Graph API rotation is blocked on Azure Application.ReadWrite.All permission.
                 # Emit a loud warning so callers are never silently misled.
-                Legion::Logging.warn "[identity:entra] Client secret rotation is enabled but Graph API rotation is not yet implemented. Worker: #{worker_id}"
+                log.warn "[identity:entra] Client secret rotation is enabled but Graph API rotation is not yet implemented. Worker: #{worker_id}"
                 { rotated: false, worker_id: worker_id, error: 'graph_api_rotation_not_implemented',
                   action_required: 'Manual rotation needed — Graph API write permission not yet granted' }
               end
 
               def credential_refresh_cycle(**)
-                return { workers_checked: 0, error: 'data_unavailable' } unless defined?(Legion::Data::Model::DigitalWorker)
+                return { workers_checked: 0, error: 'data_unavailable' } unless data_connected?
 
                 workers = Legion::Data::Model::DigitalWorker.where(lifecycle_state: 'active').all
                 results = { workers_checked: 0, refreshed: 0, warned: 0 }
@@ -319,19 +342,17 @@ module Legion
                 end
 
                 results
-              rescue StandardError => e
-                Legion::Logging.warn "[identity] credential refresh cycle error: #{e.message}"
+              rescue IOError, SystemCallError, Timeout::Error, Sequel::Error => e
+                handle_exception(e, level: :warn, operation: :credential_refresh_cycle)
                 { workers_checked: 0, error: e.message }
               end
 
               private
 
               def find_worker(worker_id)
-                if defined?(Legion::Data) && defined?(Legion::Data::Model::DigitalWorker)
-                  worker = Legion::Data::Model::DigitalWorker.first(worker_id: worker_id)
-                  return worker.to_hash if worker
-                end
-                nil
+                return unless data_connected?
+
+                Legion::Data::Model::DigitalWorker.first(worker_id: worker_id)&.to_hash
               end
 
               def system_placeholder?(entra_app_id, worker_id)
@@ -342,30 +363,22 @@ module Legion
                 false
               end
 
-              def resolve_tenant_id
-                if defined?(Legion::Settings) &&
-                   Legion::Settings[:identity]&.dig(:entra, :tenant_id)
-                  return Legion::Settings[:identity][:entra][:tenant_id]
-                end
-
-                nil
-              end
-
               def resolve_graph_credentials
-                tenant_id = resolve_tenant_id
+                tenant_id = Legion::Settings.dig(:identity, :entra, :tenant_id)
                 return nil unless tenant_id
 
-                secret = Helpers::VaultSecrets.read_client_secret(worker_id: 'legion/identity')
+                secret = Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets.read_client_secret(worker_id: 'legion/identity')
                 return nil unless secret && secret[:client_id] && secret[:client_secret]
 
                 { tenant_id: tenant_id, client_id: secret[:client_id], client_secret: secret[:client_secret] }
-              rescue StandardError => _e
+              rescue IOError, SystemCallError, Timeout::Error, Faraday::Error => e
+                handle_exception(e, level: :warn, operation: :resolve_graph_credentials)
                 nil
               end
 
               def check_worker_orphan_status(conn, worker)
                 # Check if the Entra app registration still exists
-                if worker.respond_to?(:entra_object_id) && worker.entra_object_id
+                if worker.entra_object_id
                   app_resp = conn.get("applications/#{worker.entra_object_id}")
                   return :entra_app_deleted unless app_resp.success?
                 end
@@ -394,7 +407,7 @@ module Legion
                                       })
                 end
 
-                Legion::Logging.warn "[identity:entra] orphan detected: worker=#{worker.worker_id} reason=#{reason} — auto-paused"
+                log.warn "[identity:entra] orphan detected: worker=#{worker.worker_id} reason=#{reason} — auto-paused"
               end
             end
           end
