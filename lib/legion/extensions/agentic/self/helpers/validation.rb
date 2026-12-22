@@ -20,6 +20,8 @@ module Legion
                   integer!(values, key, bounds[key]..values[:max_support])
                 end
                 fractions!(values, :clarification_weight)
+                raise ArgumentError, 'clarifications_enabled must be boolean' unless [true, false].include?(values[:clarifications_enabled])
+
                 nil
               end
 

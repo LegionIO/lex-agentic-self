@@ -5,6 +5,7 @@ require 'digest/sha2'
 require 'legion/json'
 require 'legion/extensions/agentic/self/version'
 require 'legion/extensions/agentic/self/self_model'
+require 'legion/extensions/agentic/self/personality/helpers/trait_model'
 require 'legion/extensions/agentic/self/snapshot_fields'
 require 'legion/extensions/agentic/affect/helpers/initiative_drive'
 require 'legion/extensions/agentic/learning/outcome_listener/helpers/initiative_attempts'
@@ -21,6 +22,14 @@ module Legion
           Legion::Extensions::Agentic::Self::Initiative.new(
             agent_id: agent_id, identity: identity, generation: generation
           ).choose(needs: needs, history: history, domain: domain, imprint: imprint)
+        end
+
+        # GAIA supplies the unresolved decisions that survived its consent,
+        # relevance and reference checks for this exact relationship.
+        def self.choose_clarification(agent_id:, identity:, generation:, imprint:, candidates:, **)
+          Legion::Extensions::Agentic::Self::Initiative.new(
+            agent_id: agent_id, identity: identity, generation: generation
+          ).clarify(candidates: candidates, imprint: imprint)
         end
 
         class Initiative
@@ -48,12 +57,76 @@ module Legion
             uncertainty = Legion::Extensions::Coldstart::Helpers::Imprint.initiative_uncertainty(imprint: imprint)
             candidates = untried_needs(needs, domain, attempts, limits)
             scores = candidates.flat_map { |need| score_options(need, attempts, uncertainty, limits) }
-            select_work(candidates, scores)
+            select_work(candidates, scores, limits)
+          end
+
+          def clarify(candidates:, imprint:, **)
+            return abstain(:invalid_scope) unless @scope
+
+            limits = Legion::Extensions::Agentic::Self.settings[:initiative]
+            Legion::Extensions::Agentic::Self::Helpers::Validation.initiative!(values: limits)
+            return abstain(:disabled) unless limits[:clarifications_enabled] && Legion::Extensions::Coldstart.settings[:enabled] == true
+            return abstain(:invalid_input) unless bounded?(candidates, limits[:max_needs])
+            return abstain(:inactive_imprint) unless imprint.is_a?(Hash) && imprint[:active] == true
+
+            stage = Legion::Extensions::Coldstart::Helpers::Imprint.initiative_context(imprint: imprint)
+            return abstain(:inactive_imprint) unless %i[imprinting consolidating].include?(stage[:calibration_state])
+
+            # A second description of one decision cannot outvote a withdrawal.
+            rows = candidates.grep(Hash).group_by { |row| row[:id] }.values.filter_map do |entries|
+              entries.first if entries.one? && open_decision?(entries.first, limits)
+            end
+            selected = rows.max_by { |row| clarification_priority(row, stage[:uncertainty], limits) }
+            return abstain(:no_open_decision) unless selected
+
+            { status: :selected, id: selected[:id].dup }
           end
 
           private
 
-          def select_work(candidates, scores)
+          def open_decision?(row, limits)
+            return false unless current_decision?(row)
+            return false unless %w[explicit inferred].include?(row[:source]) && %w[need opportunity preference interest].include?(row[:kind])
+            unless row.values_at(:confidence, :relevance).all? { |score| Legion::Extensions::Agentic::Self::SnapshotFields.unit?(value: score) && score.positive? }
+              return false
+            end
+
+            decision_support?(row, limits)
+          end
+
+          def current_decision?(row)
+            return false unless row[:agent_id] == @owner[:agent_id] && row[:identity] == @owner[:identity] && row[:scope] == @owner[:generation]
+            return false if row.key?(:generation) && row[:generation] != @owner[:generation]
+
+            digest?(row[:id]) && row[:unresolved] == true && row.values_at(*EXCLUDED, :stale, :dismissed, :declined, :sensitive).none?
+          end
+
+          def decision_support?(row, limits)
+            ids = row[:evidence_ids]
+            return false unless independent_evidence?(ids, limits)
+            return false if row.key?(:evidence_count) && row[:evidence_count] != ids.size
+
+            case row[:reason]
+            when 'reference_choice'
+              row[:supported] == true && %w[need opportunity].include?(row[:kind]) &&
+                ids.size >= (row[:source] == 'explicit' ? limits[:min_explicit_support] : limits[:min_inferred_support])
+            when 'needs_confirmation', 'conflicting_values'
+              # One human report can warrant a question before a tentative
+              # reading has enough independent support to act on it.
+              row[:supported] == false && ids.size >= limits[:min_explicit_support]
+            else false
+            end
+          end
+
+          def clarification_priority(row, uncertainty, limits)
+            drive = Legion::Extensions::Agentic::Affect::Helpers::InitiativeDrive.call(
+              reports: [], uncertainty: uncertainty, inferred: row[:source] == 'inferred'
+            )
+            priority = row[:relevance] * row[:confidence] * (1.0 + (drive[:clarification_bonus] * limits[:clarification_weight]))
+            [row[:supported] ? 1 : 0, priority]
+          end
+
+          def select_work(candidates, scores, limits)
             return abstain(:no_eligible_need) if scores.empty?
 
             # A cold tie preserves the caller's relevance order. Owner IDs and
@@ -63,7 +136,38 @@ module Legion
             return abstain(:declined, scores) unless best
 
             need = candidates.find { |candidate| candidate[:id] == best[:need_id] }
+            best = break_method_tie(need, best, scores, limits)
             selection(need, best, scores)
+          end
+
+          # Only break a tie within this need. A direct preference, a grade
+          # for this exact focus, or missing comparisons preserve the order.
+          def break_method_tie(need, best, scores, limits)
+            return best unless limits[:clarifications_enabled] && limits[:clarification_weight].positive?
+            return best if need[:preferred_approach] || best[:benefit][:same_topic].positive?
+            return best unless best[:pattern][:status] == :measured
+            return best if Legion::Extensions::Agentic::Self.settings[:personality][:partner_weights][:partner_consistency].zero?
+
+            clarifiers = need.fetch(:clarifying_options, [])
+            return best if clarifiers.empty? || clarifiers.include?(best[:approach])
+
+            tied = scores.select do |candidate|
+              clarifiers.include?(candidate[:approach]) && comparable?(best, candidate)
+            end
+            tied.max_by { |candidate| candidate[:pattern][:consistency] } || best
+          end
+
+          def comparable?(best, candidate)
+            return false if candidate[:declined] || candidate[:awaiting_feedback]
+
+            fields = %i[need_id score benefit technical]
+            return false unless best.values_at(*fields) == candidate.values_at(*fields)
+
+            pattern = candidate[:pattern]
+            return false unless pattern[:status] == :measured && pattern[:latest_helpful]
+            return false unless pattern[:helpful] > pattern[:observations] - pattern[:helpful]
+
+            pattern[:consistency] > best[:pattern][:consistency]
           end
 
           def untried_needs(needs, domain, attempts, limits)
@@ -124,9 +228,13 @@ module Legion
             return false unless Legion::Extensions::Agentic::Self::SnapshotFields.unit?(value: priority) && priority.positive?
 
             ids = need[:evidence_ids]
-            return false unless bounded?(ids, limits[:max_support]) && ids.all? { |id| digest?(id) }
+            return false unless independent_evidence?(ids, limits)
 
-            ids.size >= (explicit ? limits[:min_explicit_support] : limits[:min_inferred_support]) && ids.uniq.size == ids.size
+            ids.size >= (explicit ? limits[:min_explicit_support] : limits[:min_inferred_support])
+          end
+
+          def independent_evidence?(ids, limits)
+            bounded?(ids, limits[:max_support]) && ids.all? { |id| digest?(id) } && ids.uniq.size == ids.size
           end
 
           def score_options(need, attempts, uncertainty, limits)
@@ -157,6 +265,9 @@ module Legion
             reports.sort_by! { |report| report[:order] }
             checks = trials.filter_map { |trial| trial[:check] }.sort_by { |check| check[:order] }
             benefit = Legion::Extensions::Synapse::Helpers::Confidence.reported_benefit(reports: reports)
+            pattern = Legion::Extensions::Agentic::Self::Personality::Helpers::TraitModel.benefit_pattern(
+              outcomes: reports.last(benefit[:reports]).map { |row| row[:success] }
+            )
             technical = technical_estimate(approach, checks)
             priority = need.fetch(:priority) { need[:confidence] }
             question = need.fetch(:clarifying_options, []).include?(approach)
@@ -168,7 +279,7 @@ module Legion
             references |= drive[:outcome_ids] if bonus.positive?
             { need_id: need[:id], approach: approach, priority: priority, score: score.round(6),
               declined: benefit[:declined], awaiting_feedback: awaiting, clarification_bonus: bonus,
-              benefit: benefit, technical: technical, outcome_ids: references }
+              benefit: benefit, technical: technical, pattern: pattern, outcome_ids: references }
           end
 
           def unanswered?(trials, focus)

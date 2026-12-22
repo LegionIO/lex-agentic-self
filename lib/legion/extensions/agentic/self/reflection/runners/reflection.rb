@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/self/helpers/validation'
+require 'legion/extensions/agentic/self/tick_metrics'
 
 module Legion
   module Extensions
@@ -62,10 +63,14 @@ module Legion
                   end
                 end
 
-                reflection ||= build_mechanical_dream_reflection(dream_results)
+                unless reflection
+                  evidence = Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.dream_evidence(dream_results: dream_results)
+                  reflection = build_mechanical_dream_reflection(dream_results, evidence)
+                  proposal = dream_proposal(dream_results, evidence) if enhance == false
+                end
 
                 log.debug "[reflection] dream reflection generated source=#{source}"
-                { reflection: reflection, source: source }
+                { reflection: reflection, source: source, proposal: proposal }.compact
               end
 
               def cognitive_health(**)
@@ -116,10 +121,28 @@ module Legion
 
               private
 
-              def build_mechanical_dream_reflection(dream_results)
+              # Return the original position, even if an earlier item
+              # exceeded the reflection limit. The host retains the evidence.
+              def dream_proposal(dream_results, evidence)
+                return unless Legion::Extensions::Agentic::Self::TickMetrics.usable?(phase: dream_results)
+                return if dream_results.values_at(:revoked, :stale, :withdrawn, :invalidated).any?
+
+                %i[next_checks questions].each do |field|
+                  selected = evidence[field]&.first
+                  next unless selected
+
+                  original = dream_results[:evidence][field]
+                  next unless original.is_a?(Array)
+
+                  index = original.index(selected)
+                  return { field: field, index: index } if index
+                end
+                nil
+              end
+
+              def build_mechanical_dream_reflection(dream_results, evidence)
                 return 'Dream cycle completed.' unless dream_results.is_a?(Hash) && dream_results.any?
 
-                evidence = Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.dream_evidence(dream_results: dream_results)
                 if evidence.any?
                   topic = evidence.values.first.first
                   check = evidence[:next_checks]&.first

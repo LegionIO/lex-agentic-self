@@ -39,7 +39,7 @@ module Legion
         # The live limits can reduce new work without changing the stored format.
         def self.default_settings(**)
           {
-            initiative:       { **INITIATIVE_BOUNDS, clarification_weight: 1.0 },
+            initiative:       { **INITIATIVE_BOUNDS, clarification_weight: 1.0, clarifications_enabled: true },
             competence:       {
               max_history: Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_HISTORY,
               max_methods: Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_CAPABILITIES,

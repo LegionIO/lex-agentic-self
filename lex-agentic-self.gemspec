@@ -34,7 +34,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency 'legion-transport', '>= 1.3.9'
   spec.add_dependency 'lex-agentic-affect', '>= 0.1.15'
   spec.add_dependency 'lex-agentic-learning', '>= 0.1.15'
-  spec.add_dependency 'lex-coldstart', '>= 0.1.7'
+  spec.add_dependency 'lex-coldstart', '>= 0.1.8'
   spec.add_dependency 'lex-synapse', '>= 0.4.41'
 
   spec.add_dependency 'faraday', '~> 2.0'

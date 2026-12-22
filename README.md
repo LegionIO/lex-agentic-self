@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.20
+**Version**: 0.1.21
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -123,14 +123,67 @@ weight for an early inference or a surprising rejection. Coldstart measures the
 remaining imprint window from this partnership's accepted interactions.
 
 The latest direct rejection excludes that approach for the topic. An unanswered
-question earns no grade and is withheld from repetition. Equal scores retain the
+question earns no grade and is withheld from repetition. Equal scores normally retain the
 caller's relevance order. The result is a proposal or an abstention with evidence
 IDs and scores. Executive retains ownership of work, withdrawal and authorization.
 
+Method scores include a `pattern` measured from consecutive human judgments
+after successful checks in this domain. The default personality settings use
+the latest ten reports and require at least five. The comparison
+count is one less than the number of reports. Consistency is the fraction of
+neighboring judgments that agree. Insufficient data reports `unavailable`
+without a consistency value.
+
+If score, benefit and technical record tie within one need, a permitted
+clarification can win with higher consistency, a helpful majority and a
+helpful latest report. This rule preserves explicit preferences and current
+topic feedback. It uses the same retained, scoped outcomes after restart
+and creates no separate history. Setting the clarification weight or
+partner consistency weight to zero disables the tie-break.
+
+### Choosing a question during imprinting
+
+GAIA supplies current decisions after checking the person's consent, project,
+relevance and Social's contact policy. Use the existing initiative entry point.
+
+```ruby
+decision = Legion::Extensions::Agentic::Self.choose_clarification(
+  agent_id: agent_id, identity: partner_digest, generation: partnership_scope,
+  imprint: imprint, candidates: authorized_candidates
+)
+```
+
+Each candidate carries the matching `agent_id`, `identity` and `scope`, an
+opaque fact `id`, `kind`, `source`, `evidence_ids`, `confidence`, `relevance`,
+`unresolved`, `supported` and `reason`. A `reference_choice` for an established
+need or opportunity takes priority when an approved reference matches it.
+For `needs_confirmation` or `conflicting_values`, a single human observation
+can justify asking for clarification. The existing evidence thresholds for
+acting on a need still apply. Relevance, confidence and Affect's imprint
+bonus rank choices within each group.
+
+The result contains `status: :selected` and one fact ID, or `status: :abstained`
+and a reason. Self keeps no text and sends no messages. The host owns the
+question, delivery, review and any subsequent action. Set
+`extensions.agentic.self.initiative.clarifications_enabled` to `false` to
+disable these selections. The default is `true`. Disabling Coldstart or
+ending the active imprint also stops selection.
+
+### Selecting a dream check
+
+With `enhance: false`, `reflect_on_dream` can add a `proposal` to its
+mechanical result. It identifies the first eligible `next_checks` item or
+an open `questions` item by its original zero-based index. Only the field
+and index belong in the host handoff. The host verifies that the current
+evidence and owner still match. Language then checks the position against
+the final narration input. Self makes no model call in this mode.
+
 ## Saving relationship arcs
 
-When GAIA is present, each arc belongs to the active agent and one relationship.
-Self uses GAIA’s private tracker API with the `bond` and `relationship_arc` tags
+The RelationshipArc client keeps milestones in memory. Its serialization
+methods are separate from the three client operations. Ordinary extension
+discovery does not register an arc tracker. An explicit hosted export uses
+GAIA’s private tracker API with the `bond` and `relationship_arc` tags
 and the host’s agent and identity digests. A missing scope, a blocked identity
 or a change of active agent prevents export and restoration. A delayed flush
 acknowledgement leaves newer changes pending.
@@ -263,7 +316,7 @@ Graph administration.
 The gem requires `legion-cache`, `legion-crypt`, `legion-data >= 1.11.12`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service.
 
 Initiative selection uses `lex-agentic-affect`, `lex-agentic-learning`,
-`lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.7
+`lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.8
 reads `extensions.coldstart` to determine how many accepted observations count toward imprint.
 
 ## Installation

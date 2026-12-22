@@ -219,7 +219,24 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
         expect(Legion::LLM).not_to receive(:chat)
         evidence = { questions: ['Can we roll back?'], next_checks: ['Try the old reader.'] }
         result = client.reflect_on_dream(dream_results: { evidence: evidence }, enhance: false)
-        expect(result).to include(source: :mechanical, reflection: 'Can we roll back? Try the old reader.')
+        expect(result).to include(source: :mechanical, reflection: 'Can we roll back? Try the old reader.',
+                                  proposal: { field: :next_checks, index: 0 })
+      end
+
+      it 'references a screened check at its original position and skips unusable inputs without inference' do
+        expect(Legion::LLM).not_to receive(:chat)
+        evidence = { next_checks: [3, 'Check the label.'], questions: ['Which label changed?'] }
+        result = client.reflect_on_dream(dream_results: { evidence: evidence }, enhance: false)
+        expect(result[:proposal]).to eq(field: :next_checks, index: 1)
+        Legion::Settings.with_overlay(extensions: { agentic: { self: { reflection: { dream_item_limit: 1 } } } }) do
+          answer = client.reflect_on_dream(dream_results: { evidence: evidence }, enhance: false)
+          expect(answer[:proposal]).to eq(field: :questions, index: 0)
+        end
+        [{ status: :failed }, { success: false }, { revoked: true }, { withdrawn: true }, { stale: true }].each do |flag|
+          expect(client.reflect_on_dream(dream_results: { evidence: evidence }.merge(flag), enhance: false)).not_to have_key(:proposal)
+        end
+        data = { evidence: { observations: ['A general statement.'], questions: [false], next_checks: [3] } }
+        expect(client.reflect_on_dream(dream_results: data, enhance: false)).not_to have_key(:proposal)
       end
 
       it 'uses LLM-generated reflection when available' do
@@ -230,6 +247,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
                                          })
         expect(result[:reflection]).to include('consolidated 3 traces')
         expect(result[:source]).to eq(:llm)
+        expect(result).not_to have_key(:proposal)
       end
 
       it 'falls back to mechanical when LLM returns nil' do

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.21] - 2026-12-22
+
+### Added
+- Select one unresolved question during active imprinting. Prioritize a choice about an approved local reference for a supported need, then rank tentative readings by relevance, confidence and uncertainty. Only the selected fact ID leaves Self.
+- Respect the live Coldstart switch and the new `extensions.agentic.self.initiative.clarifications_enabled` setting. Requires `lex-coldstart` 0.1.8 or later.
+- Compare successive human judgments of verified work in the same domain and scope. When two methods tie, consistent positive feedback can favor an eligible clarification. Missing judgments carry no score.
+- Let mechanical dream reflection nominate an existing check or question by category and index. The host can forward that selection without copying reflection prose into a job.
+
 ## [0.1.20] - 2026-12-22
 
 ### Fixed

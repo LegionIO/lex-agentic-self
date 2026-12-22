@@ -12,6 +12,23 @@ module Legion
             class TraitModel
               attr_reader :traits, :observation_count, :history
 
+              # Compare successive judgments about one method. The caller
+              # supplies only verified, attributed outcomes in chronological
+              # order. No default trait or general contact fills a missing vote.
+              def self.benefit_pattern(outcomes:, **)
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
+                window = limits[:trend_window]
+                sample = outcomes.is_a?(Array) ? outcomes.last(window) : []
+                count = sample.size
+                result = { window: window, observations: count, comparisons: [count - 1, 0].max }
+                return result.merge(status: :unavailable) if count < limits[:min_samples] || !sample.all? { |value| [true, false].include?(value) }
+
+                agreements = sample.each_cons(2).count { |left, right| left == right }
+                result.merge(status: :measured, agreements: agreements, consistency: agreements.fdiv(result[:comparisons]),
+                             helpful: sample.count(true), latest_helpful: sample.last)
+              end
+
               def initialize(**)
                 limits = Legion::Extensions::Agentic::Self.settings[:personality]
                 Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
