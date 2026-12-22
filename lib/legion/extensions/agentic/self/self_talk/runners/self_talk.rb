@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,7 @@ module Legion
         module SelfTalk
           module Runners
             module SelfTalk
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -24,7 +27,7 @@ module Legion
 
               def start_dialogue(topic:, **)
                 result = engine.start_dialogue(topic: topic)
-                log.debug "[self_talk] start_dialogue: topic=#{topic} id=#{result[:dialogue][:id]}"
+                log.debug { "[self_talk] start_dialogue: topic=#{topic} id=#{result[:dialogue][:id]}" }
                 result
               end
 
@@ -36,7 +39,7 @@ module Legion
                   position:    position,
                   strength:    strength
                 )
-                log.debug "[self_talk] add_turn: dialogue=#{dialogue_id} voice=#{voice_id} added=#{result[:added]}"
+                log.debug { "[self_talk] add_turn: dialogue=#{dialogue_id} voice=#{voice_id} added=#{result[:added]}" }
                 result
               end
 
@@ -59,7 +62,7 @@ module Legion
                   content:     content[:content],
                   position:    content[:position]
                 )
-                log.debug "[self_talk] generate_voice_turn: dialogue=#{dialogue_id} voice=#{voice_id} source=#{source}"
+                log.debug { "[self_talk] generate_voice_turn: dialogue=#{dialogue_id} voice=#{voice_id} source=#{source}" }
                 { generated: true, source: source, turn: turn_result[:turn] }
               end
 
@@ -71,25 +74,25 @@ module Legion
 
               def amplify_voice(voice_id:, amount: Helpers::Constants::VOLUME_BOOST, **)
                 result = engine.amplify_voice(voice_id: voice_id, amount: amount)
-                log.debug "[self_talk] amplify_voice: id=#{voice_id} volume=#{result[:volume]}"
+                log.debug { "[self_talk] amplify_voice: id=#{voice_id} volume=#{result[:volume]}" }
                 result
               end
 
               def dampen_voice(voice_id:, amount: Helpers::Constants::VOLUME_DECAY, **)
                 result = engine.dampen_voice(voice_id: voice_id, amount: amount)
-                log.debug "[self_talk] dampen_voice: id=#{voice_id} volume=#{result[:volume]}"
+                log.debug { "[self_talk] dampen_voice: id=#{voice_id} volume=#{result[:volume]}" }
                 result
               end
 
               def dialogue_report(dialogue_id:, **)
                 result = engine.dialogue_report(dialogue_id: dialogue_id)
-                log.debug "[self_talk] dialogue_report: id=#{dialogue_id} found=#{result[:found]}"
+                log.debug { "[self_talk] dialogue_report: id=#{dialogue_id} found=#{result[:found]}" }
                 result
               end
 
               def self_talk_status(**)
                 summary = engine.to_h
-                log.debug "[self_talk] status: voices=#{summary[:voice_count]} dialogues=#{summary[:dialogue_count]}"
+                log.debug { "[self_talk] status: voices=#{summary[:voice_count]} dialogues=#{summary[:dialogue_count]}" }
                 summary
               end
 
@@ -100,7 +103,7 @@ module Legion
                   decayed += 1
                   { id: voice.id, name: voice.name, volume: voice.volume }
                 end
-                log.debug "[self-talk] voice decay: decayed=#{decayed} voices"
+                log.debug { "[self-talk] voice decay: decayed=#{decayed} voices" }
                 { decayed: decayed, voices: voice_list }
               end
 

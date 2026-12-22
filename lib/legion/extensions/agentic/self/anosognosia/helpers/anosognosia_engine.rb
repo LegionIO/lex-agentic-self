@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,8 @@ module Legion
         module Anosognosia
           module Helpers
             class AnosognosiaEngine
+              include Legion::Logging::Helper
+
               attr_reader :deficits, :awareness_score
 
               def initialize
@@ -25,8 +29,8 @@ module Legion
                 )
                 @deficits[deficit.id] = deficit
 
-                Legion::Logging.info "[anosognosia] register_deficit: id=#{deficit.id} domain=#{domain} " \
-                                     "type=#{deficit_type} severity=#{deficit.severity.round(2)} acknowledged=#{acknowledged}"
+                log.info "[anosognosia] register_deficit: id=#{deficit.id} domain=#{domain} " \
+                         "type=#{deficit_type} severity=#{deficit.severity.round(2)} acknowledged=#{acknowledged}"
 
                 deficit
               end
@@ -38,8 +42,10 @@ module Legion
                 already = deficit.acknowledged
                 changed = deficit.acknowledge!
 
-                Legion::Logging.debug "[anosognosia] acknowledge_deficit: id=#{deficit_id} " \
-                                      "already_acknowledged=#{already} changed=#{changed}"
+                log.debug do
+                  "[anosognosia] acknowledge_deficit: id=#{deficit_id} " \
+                    "already_acknowledged=#{already} changed=#{changed}"
+                end
 
                 recalculate_awareness
                 { found: true, deficit_id: deficit_id, changed: changed, awareness_score: @awareness_score.round(10) }
@@ -53,8 +59,8 @@ module Legion
                 deficit.acknowledge!
                 boost_awareness
 
-                Legion::Logging.info "[anosognosia] blind_spot_revealed: id=#{deficit_id} domain=#{deficit.domain} " \
-                                     "type=#{deficit.deficit_type} awareness_score=#{@awareness_score.round(2)}"
+                log.info "[anosognosia] blind_spot_revealed: id=#{deficit_id} domain=#{deficit.domain} " \
+                         "type=#{deficit.deficit_type} awareness_score=#{@awareness_score.round(2)}"
 
                 {
                   found:           true,
@@ -92,7 +98,7 @@ module Legion
 
               def decay_awareness(amount: Constants::AWARENESS_DECAY)
                 @awareness_score = (@awareness_score - amount).clamp(0.0, 1.0)
-                Legion::Logging.debug "[anosognosia] decay_awareness: score=#{@awareness_score.round(2)}"
+                log.debug { "[anosognosia] decay_awareness: score=#{@awareness_score.round(2)}" }
                 @awareness_score
               end
 

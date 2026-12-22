@@ -14,6 +14,7 @@ module Legion
               end
 
               def runner_function
+                log.debug { 'action=select_job function=update_dmn' }
                 'update_dmn'
               end
 

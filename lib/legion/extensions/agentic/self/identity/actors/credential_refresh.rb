@@ -13,6 +13,7 @@ module Legion
               include Legion::Extensions::Agentic::Self::Identity::Helpers::Maintenance
 
               def runner_function
+                log.debug { 'action=select_job function=credential_refresh_cycle' }
                 'credential_refresh_cycle'
               end
 

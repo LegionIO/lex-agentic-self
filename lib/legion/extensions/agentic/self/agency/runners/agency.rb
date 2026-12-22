@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,10 +9,14 @@ module Legion
         module Agency
           module Runners
             module Agency
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex
 
               def efficacy_model
-                @efficacy_model ||= Helpers::EfficacyModel.new
+                @efficacy_model ||= begin
+                  log.debug { 'action=initialize_efficacy_model' }
+                  Legion::Extensions::Agentic::Self::Agency::Helpers::EfficacyModel.new
+                end
               end
 
               def record_mastery(domain:, outcome_type:, magnitude: 1.0, attribution: :full_agency, **)
@@ -19,8 +25,10 @@ module Legion
                   magnitude: magnitude, attribution: attribution
                 )
                 efficacy_model.record_outcome(event)
-                log.debug "[agency] mastery #{outcome_type} in #{domain} " \
-                          "efficacy=#{efficacy_model.efficacy_for(domain).round(4)}"
+                log.debug do
+                  "[agency] mastery #{outcome_type} in #{domain} " \
+                    "efficacy=#{efficacy_model.efficacy_for(domain).round(4)}"
+                end
                 { success: true, event: event.to_h, efficacy: efficacy_model.efficacy_for(domain).round(4) }
               end
 
@@ -30,7 +38,7 @@ module Legion
                   magnitude: magnitude, attribution: :partial_agency
                 )
                 efficacy_model.record_outcome(event)
-                log.debug "[agency] vicarious #{outcome_type} in #{domain}"
+                log.debug { "[agency] vicarious #{outcome_type} in #{domain}" }
                 { success: true, event: event.to_h, efficacy: efficacy_model.efficacy_for(domain).round(4) }
               end
 
@@ -41,7 +49,7 @@ module Legion
                   magnitude: magnitude, attribution: :partial_agency
                 )
                 efficacy_model.record_outcome(event)
-                log.debug "[agency] persuasion #{positive ? 'positive' : 'negative'} in #{domain}"
+                log.debug { "[agency] persuasion #{positive ? 'positive' : 'negative'} in #{domain}" }
                 { success: true, event: event.to_h, efficacy: efficacy_model.efficacy_for(domain).round(4) }
               end
 
@@ -53,18 +61,21 @@ module Legion
                   magnitude: magnitude, attribution: :low_agency
                 )
                 efficacy_model.record_outcome(event)
-                log.debug "[agency] physiological #{state} in #{domain}"
+                log.debug { "[agency] physiological #{state} in #{domain}" }
                 { success: true, event: event.to_h, efficacy: efficacy_model.efficacy_for(domain).round(4) }
               end
 
               def update_agency(**)
                 efficacy_model.decay_all
-                log.debug "[agency] tick: domains=#{efficacy_model.domain_count} " \
-                          "overall=#{efficacy_model.overall_efficacy.round(4)}"
+                log.debug do
+                  "[agency] tick: domains=#{efficacy_model.domain_count} " \
+                    "overall=#{efficacy_model.overall_efficacy.round(4)}"
+                end
                 { success: true, stats: efficacy_model.to_h }
               end
 
               def check_efficacy(domain:, **)
+                log.debug { "action=check_efficacy history=#{efficacy_model.domain_history(domain).size}" }
                 {
                   success:       true,
                   domain:        domain,
@@ -77,6 +88,7 @@ module Legion
 
               def should_attempt?(domain:, threshold: 0.3, **)
                 efficacy = efficacy_model.efficacy_for(domain)
+                log.debug { "action=should_attempt? threshold=#{threshold} eligible=#{efficacy >= threshold}" }
                 {
                   success:        true,
                   domain:         domain,
@@ -89,6 +101,7 @@ module Legion
 
               def strongest_domains(count: 5, **)
                 domains = efficacy_model.strongest_domains(count)
+                log.debug { "action=strongest_domains count=#{domains.size}" }
                 {
                   success: true,
                   domains: domains.transform_values { |v| v.round(4) },
@@ -98,6 +111,7 @@ module Legion
 
               def weakest_domains(count: 5, **)
                 domains = efficacy_model.weakest_domains(count)
+                log.debug { "action=weakest_domains count=#{domains.size}" }
                 {
                   success: true,
                   domains: domains.transform_values { |v| v.round(4) },
@@ -106,6 +120,7 @@ module Legion
               end
 
               def agency_stats(**)
+                log.debug { "action=agency_stats domains=#{efficacy_model.domain_count}" }
                 { success: true, stats: efficacy_model.to_h }
               end
             end

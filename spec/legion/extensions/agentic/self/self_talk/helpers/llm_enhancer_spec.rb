@@ -18,6 +18,15 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
     allow(Legion::LLM).to receive(:started?).and_return(true)
   end
 
+  it 'reports dialogue size and the rejected parse without presenting a malformed summary as a completed decision' do
+    events = []
+    allow(described_class.log).to receive(:debug) { |&block| events << block.call }
+    allow(Legion::LLM).to receive(:chat).and_return(reply(content: 'missing fields'))
+    expect(described_class.summarize_dialogue(topic: 'Approach', turns: turns)).to be_nil
+    expect(events).to include(a_string_including('action=summarize_dialogue status=dispatch turns=2', 'prompt_bytes='),
+                              a_string_including('action=summarize_dialogue accepted=false', 'elapsed_ms='))
+  end
+
   it 'rejects a fully formatted but incomplete turn or recommendation' do
     answer = reply(content: "POSITION: support\nCONTENT: Proceed.\nRECOMMENDATION: support\nSUMMARY: Proceed.")
     tool = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'check', source: :client, status: :pending)

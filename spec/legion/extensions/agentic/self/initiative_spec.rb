@@ -40,6 +40,22 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
     [trial, grade(trial: trial, kind: 'check'), grade(trial: trial, success: success)]
   end
 
+  it 'accounts for eligible candidates, evidence and abstention on the selected scope' do
+    selector = Legion::Extensions::Agentic::Self::Initiative.new(**owner)
+    details = []
+    milestones = []
+    allow(selector.log).to receive(:debug) { |&block| details << block.call }
+    allow(selector.log).to receive(:info) { |&block| milestones << block.call }
+
+    selected = selector.choose(needs: [need], history: rated(trial: attempt(approach: 'checklist')))
+    expect(selected).to include(status: :chosen, reason: :human_benefit)
+    expect(details).to include(a_string_including('action=choose_initiative needs=1 eligible=1 history=3', 'attempts=1', 'options=4'))
+    expect(milestones).to include(a_string_including('status=chosen reason=human_benefit', 'reports=1 checks=1'))
+    expect(selector.choose(needs: [], history: [])).to include(status: :abstained)
+    expect(details).to include(a_string_including('status=abstained reason=no_eligible_need'))
+    expect(milestones.size).to eq(1)
+  end
+
   it 'chooses different work for the same person and options only after the histories diverge' do
     another = owner.merge(agent_id: 'b')
     other_scope = scope_for(ids: another)

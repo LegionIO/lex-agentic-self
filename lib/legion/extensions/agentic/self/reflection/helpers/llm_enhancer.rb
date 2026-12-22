@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/llm'
+require 'legion/logging/helper'
 require 'legion/json'
 require 'legion/json/helper'
 require 'legion/extensions/agentic/self/helpers/validation'
@@ -37,38 +38,65 @@ module Legion
                 Start with REFLECTION: followed by one or two sentences.
               PROMPT
 
+              extend Legion::Logging::Helper
               extend Legion::LLM::Helper
               extend Legion::JSON::Helper
 
               module_function
 
-              def available?(**) = llm_connected?
+              def available?(**)
+                connected = llm_connected?
+                log.debug { 'action=inference status=skipped reason=not_connected' } unless connected
+                connected
+              end
 
               def enhance(prompt:, phase: 'reflection', **)
                 return unless available?
 
+                log.debug { "action=enhance status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize}" }
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, system: SYSTEM_PROMPT, **request_options(phase: phase))
-                response_text(response: response)
+                response_text(response: response, started: started, action: :enhance)
+              rescue StandardError => e
+                log.warn { "action=enhance status=failed error_class=#{e.class}" }
+                raise
               end
 
               def enhance_reflection(monitors_data:, health_scores:, **)
                 return unless available?
 
                 prompt = build_enhance_reflection_prompt(monitors_data: monitors_data, health_scores: health_scores)
+                log.debug do
+                  "action=enhance_reflection status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} " \
+                    "monitors=#{Array(monitors_data).size} health_scores=#{health_scores.size}"
+                end
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, system: SYSTEM_PROMPT, **request_options(phase: 'reflection'))
-                text = response_text(response: response)
+                text = response_text(response: response, started: started, action: :enhance_reflection)
                 parse_enhance_reflection_response(text) if text
+              rescue StandardError => e
+                log.warn { "action=enhance_reflection status=failed error_class=#{e.class}" }
+                raise
               end
 
               def reflect_on_dream(dream_results:, **)
                 return unless available?
 
                 evidence = dream_evidence(dream_results: dream_results)
-                return if evidence.empty?
+                if evidence.empty?
+                  log.debug { 'action=dream_reflection status=skipped reason=no_evidence' }
+                  return
+                end
 
-                response = llm_chat(message: json_dump(evidence), system: DREAM_PROMPT, **request_options(phase: 'dream_reflection'))
-                text = response_text(response: response)
+                prompt = json_dump(evidence)
+                log.debug { "action=dream_reflection status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{DREAM_PROMPT.bytesize}" }
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
+                response = llm_chat(message: prompt, system: DREAM_PROMPT, **request_options(phase: 'dream_reflection'))
+                text = response_text(response: response, started: started, action: :dream_reflection)
                 parse_reflect_on_dream_response(text) if text
+              rescue StandardError => e
+                log.warn { "action=dream_reflection status=failed error_class=#{e.class}" }
+                raise
               end
 
               def request_options(phase:)
@@ -82,10 +110,16 @@ module Legion
               end
               private_class_method :request_options
 
-              def response_text(response:)
-                return unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+              def response_text(response:, started:, action:, **)
+                elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
+                unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+                  log.warn { "action=#{action} status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }
+                  return
+                end
 
-                response.message[:content].strip
+                text = response.message[:content].strip
+                log.debug { "action=#{action} status=completed response_bytes=#{text.bytesize} elapsed_ms=#{elapsed}" }
+                text
               end
               private_class_method :response_text
 
@@ -140,6 +174,7 @@ module Legion
                   observations[category_sym] = match.captures.first.strip if match
                 end
 
+                log.debug { "action=parse_reflection matched=#{observations.size} categories=#{observations.keys.join(',')}" }
                 observations.empty? ? nil : { observations: observations }
               end
               private_class_method :parse_enhance_reflection_response
@@ -153,17 +188,25 @@ module Legion
                 limits = Legion::Extensions::Agentic::Self.settings[:reflection]
                 Legion::Extensions::Agentic::Self::Helpers::Validation.reflection!(values: limits)
                 fields = %i[questions open_goals observations conflicts outcomes next_checks memories preferences]
-                fields.each_with_object({}) do |field, result|
+                admitted = fields.each_with_object({}) do |field, result|
                   texts = Array(data[field]).first(limits[:dream_item_limit]).select do |value|
                     value.is_a?(String) && value.valid_encoding? && value.bytesize <= limits[:dream_item_bytes] && value.match?(/\p{L}/)
                   end
                   result[field] = texts unless texts.empty?
                 end
+                log.debug do
+                  "action=dream_evidence categories=#{admitted.transform_values(&:size)} " \
+                    "inputs=#{fields.sum { |key| Array(data[key]).size }} admitted=#{admitted.values.sum(&:size)}"
+                end
+                admitted
               end
 
               def parse_reflect_on_dream_response(text)
                 match = text.match(/REFLECTION:\s*(.+)/im)
-                return nil unless match
+                unless match
+                  log.warn { 'action=parse_dream_reflection status=rejected reason=missing_reflection' }
+                  return nil
+                end
 
                 { reflection: match.captures.first.strip }
               end

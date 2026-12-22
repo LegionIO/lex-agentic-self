@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'digest/sha2'
 require 'legion/json'
@@ -33,6 +35,8 @@ module Legion
         end
 
         class Initiative
+          include Legion::Logging::Helper
+
           DIGEST = /\A[0-9a-f]{64}\z/
           LABEL = /\A[a-z][a-z0-9_.-]{0,63}\z/
           EXCLUDED = %i[revoked resolved temporary replayed incognito withdrawn quoted generated internal].freeze
@@ -57,6 +61,11 @@ module Legion
             uncertainty = Legion::Extensions::Coldstart::Helpers::Imprint.initiative_uncertainty(imprint: imprint)
             candidates = untried_needs(needs, domain, attempts, limits)
             scores = candidates.flat_map { |need| score_options(need, attempts, uncertainty, limits) }
+            log.debug do
+              "action=choose_initiative needs=#{needs.size} eligible=#{candidates.size} history=#{history.size} " \
+                "attempts=#{attempts.size} options=#{scores.size} declined=#{scores.count { |row| row[:declined] }} " \
+                "awaiting_feedback=#{scores.count { |row| row[:awaiting_feedback] }}"
+            end
             select_work(candidates, scores, limits)
           end
 
@@ -76,9 +85,11 @@ module Legion
             rows = candidates.grep(Hash).group_by { |row| row[:id] }.values.filter_map do |entries|
               entries.first if entries.one? && open_decision?(entries.first, limits)
             end
+            log.debug { "action=choose_clarification candidates=#{candidates.size} eligible=#{rows.size} stage=#{stage[:calibration_state]}" }
             selected = rows.max_by { |row| clarification_priority(row, stage[:uncertainty], limits) }
             return abstain(:no_open_decision) unless selected
 
+            log.info { "action=choose_clarification status=selected reason=#{selected[:reason]} support=#{selected[:evidence_ids].size}" }
             { status: :selected, id: selected[:id].dup }
           end
 
@@ -154,7 +165,9 @@ module Legion
             tied = scores.select do |candidate|
               clarifiers.include?(candidate[:approach]) && comparable?(best, candidate)
             end
-            tied.max_by { |candidate| candidate[:pattern][:consistency] } || best
+            preferred = tied.max_by { |candidate| candidate[:pattern][:consistency] }
+            log.debug { "action=compare_methods comparable=#{tied.size} changed=#{!preferred.nil?}" }
+            preferred || best
           end
 
           def comparable?(best, candidate)
@@ -306,12 +319,17 @@ module Legion
                      else
                        :supported_need
                      end
+            log.info do
+              "action=choose_initiative status=chosen reason=#{reason} score=#{best[:score]} alternatives=#{alternatives.size} " \
+                "evidence=#{need[:evidence_ids].size} reports=#{best[:benefit][:reports]} checks=#{best[:technical][:attempts]}"
+            end
             { status: :chosen, scope: @scope, reason: reason, need_id: need[:id], domain: need[:domain], focus: need[:focus],
               approach: best[:approach], evidence_ids: need[:evidence_ids].uniq,
               outcome_ids: alternatives.flat_map { |row| row[:outcome_ids] }.uniq, scores: scores }
           end
 
           def abstain(reason, scores = [])
+            log.debug { "action=initiative status=abstained reason=#{reason} options=#{scores.size}" }
             { status: :abstained, reason: reason, evidence_ids: [], outcome_ids: [], scores: scores }
           end
         end

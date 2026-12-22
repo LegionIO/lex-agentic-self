@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/llm'
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/version'
 
@@ -25,30 +26,63 @@ module Legion
                 Be concise (1-3 sentences). Stay in character. Take a clear position.
               PROMPT
 
+              extend Legion::Logging::Helper
               extend Legion::LLM::Helper
 
               module_function
 
-              def available?(**) = llm_connected?
+              def available?(**)
+                connected = llm_connected?
+                log.debug { 'action=inference status=skipped reason=not_connected' } unless connected
+                connected
+              end
 
               def generate_turn(voice_type:, topic:, prior_turns:, **)
                 return unless available?
 
                 prompt = build_generate_turn_prompt(voice_type: voice_type, topic: topic, prior_turns: prior_turns)
+                log.debug do
+                  "action=generate_turn status=dispatch prior_turns=#{prior_turns.size} prompt_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize}"
+                end
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, **request_options(operation: :generate_turn))
-                return unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+                elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
+                unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+                  log.warn { "action=generate_turn status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }
+                  return
+                end
 
-                parse_generate_turn_response(response.message[:content].strip)
+                text = response.message[:content].strip
+                result = parse_generate_turn_response(text)
+                log.debug { "action=generate_turn accepted=#{!result.nil?} response_bytes=#{text.bytesize} elapsed_ms=#{elapsed}" }
+                result
+              rescue StandardError => e
+                log.warn { "action=generate_turn status=failed error_class=#{e.class}" }
+                raise
               end
 
               def summarize_dialogue(topic:, turns:, **)
                 return unless available?
 
                 prompt = build_summarize_dialogue_prompt(topic: topic, turns: turns)
+                log.debug do
+                  "action=summarize_dialogue status=dispatch turns=#{turns.size} prompt_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize}"
+                end
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, **request_options(operation: :summarize_dialogue))
-                return unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+                elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
+                unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+                  log.warn { "action=summarize_dialogue status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }
+                  return
+                end
 
-                parse_summarize_dialogue_response(response.message[:content].strip)
+                text = response.message[:content].strip
+                result = parse_summarize_dialogue_response(text)
+                log.debug { "action=summarize_dialogue accepted=#{!result.nil?} response_bytes=#{text.bytesize} elapsed_ms=#{elapsed}" }
+                result
+              rescue StandardError => e
+                log.warn { "action=summarize_dialogue status=failed error_class=#{e.class}" }
+                raise
               end
 
               def request_options(operation:)

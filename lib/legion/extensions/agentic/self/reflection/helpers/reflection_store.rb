@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/snapshot_fields'
 
@@ -10,6 +12,8 @@ module Legion
         module Reflection
           module Helpers
             class ReflectionStore
+              include Legion::Logging::Helper
+
               attr_reader :total_generated, :metric_history
 
               def initialize
@@ -71,6 +75,7 @@ module Legion
                 (@reflections.size + 1 - limit).times { prune_oldest }
                 @reflections[reflection[:reflection_id]] = reflection
                 @total_generated += 1
+                log.debug { "action=store_reflection category=#{reflection[:category]} severity=#{reflection[:severity]} retained=#{@reflections.size}" }
                 reflection
               end
 

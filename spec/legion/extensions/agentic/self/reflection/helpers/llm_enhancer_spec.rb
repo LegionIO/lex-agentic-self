@@ -10,6 +10,30 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
   describe 'completed response validation' do
     before { allow(Legion::LLM).to receive(:started?).and_return(true) }
 
+    it 'counts only admitted dream evidence and reports actual request and response sizes' do
+      details = []
+      allow(described_class.log).to receive(:debug) { |&block| details << block.call }
+      data = { questions: ['What changed?', nil], observations: ['説明'] }
+      prompt = Legion::JSON.dump({ questions: ['What changed?'], observations: ['説明'] })
+      text = 'REFLECTION: A changed observation'
+      expect(Legion::LLM).to receive(:chat).with(hash_including(message: prompt)).and_return(reply(content: text))
+      expect(described_class.reflect_on_dream(dream_results: { evidence: data })).to eq(reflection: 'A changed observation')
+      expect(details).to include(a_string_including('action=dream_evidence', 'questions', 'observations', 'inputs=3 admitted=2'))
+      expect(details).to include(a_string_including("action=dream_reflection status=dispatch prompt_bytes=#{prompt.bytesize} "))
+      expect(details).to include(a_string_matching(/status=completed response_bytes=#{text.bytesize} elapsed_ms=\d+/))
+      expect(details.join).not_to include(data[:questions].first)
+    end
+
+    it 'distinguishes missing evidence from a rejected partial answer' do
+      events = []
+      allow(described_class.log).to receive(:debug) { |&block| events << block.call }
+      allow(described_class.log).to receive(:warn) { |&block| events << block.call }
+      expect(Legion::LLM).to receive(:chat).once.and_return(reply(content: 'unfinished').with(stop: { reason: :max_tokens }))
+      expect(described_class.reflect_on_dream(dream_results: {})).to be_nil
+      expect(described_class.reflect_on_dream(dream_results: { evidence: { questions: ['Check this'] } })).to be_nil
+      expect(events).to include(a_string_including('status=skipped reason=no_evidence'), a_string_including('status=rejected reason=no_completed_text'))
+    end
+
     it 'accepts a completed stop sequence and keeps multilingual text intact' do
       answer = reply(content: '  ¿Qué cambió?  ').with(stop: { reason: :stop_sequence })
       expect(Legion::LLM).to receive(:chat).once.and_return(answer)

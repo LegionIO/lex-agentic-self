@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.21
+**Version**: 0.1.22
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -195,6 +195,20 @@ own store. For node fingerprints, Self uses the local Identity models in
 `legion-data`. Self registers its migration when the host loads the extension. A single
 transaction keeps the dimensions and the format marker consistent. Private
 sessions skip node fingerprint persistence.
+
+## Reading Self logs
+
+Look under `[agentic][self]` for actor, runner and session events. Debug
+entries show eligible needs, observed attempts, comparisons and abstention
+reasons. Info records distinguish a chosen initiative from a submitted or
+completed job. Self proposes the work and the host owns its execution.
+
+Reflection logs show the counts by category that passed the evidence checks.
+Model dispatch records report prompt and system sizes in bytes. A completed
+reply records the stripped response size and elapsed milliseconds. A warning
+indicates an incomplete reply or a failed call. A mechanical reflection may
+still supply a check without a model call. Maintenance logs distinguish actor
+admission from direct calls and report the counts scanned, skipped and refreshed.
 
 ## Learning settings
 

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -14,11 +16,9 @@ module Legion
             # Legion uses legion-crypt for Vault access. If Vault is not connected,
             # methods return nil/false gracefully.
             module VaultSecrets
-              VAULT_PATH_PREFIX = 'secret/data/legion/workers'
+              extend Legion::Logging::Helper
 
-              def self.log
-                Legion::Logging
-              end
+              VAULT_PATH_PREFIX = 'secret/data/legion/workers'
 
               def self.secret_path(worker_id)
                 "#{VAULT_PATH_PREFIX}/#{worker_id}/entra"
@@ -34,10 +34,10 @@ module Legion
                 data[:entra_app_id] = entra_app_id if entra_app_id
 
                 vault_write(path, data)
-                Legion::Logging.info "[identity:vault] stored Entra credentials for worker=#{worker_id}"
+                log.info "[identity:vault] stored Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
-                Legion::Logging.error "[identity:vault] failed to store credentials for worker=#{worker_id}: #{e.message}"
+                log.error "[identity:vault] failed to store credentials for worker=#{worker_id}: #{e.message}"
                 false
               end
 
@@ -48,9 +48,11 @@ module Legion
 
                 path = secret_path(worker_id)
                 result = Legion::Crypt.read(path)
-                result&.dig(:data, :data) || result&.dig(:data)
+                entry = result&.dig(:data, :data) || result&.dig(:data)
+                log.debug { "action=read_client_secret found=#{!entry.nil?}" }
+                entry
               rescue StandardError => e
-                Legion::Logging.error "[identity:vault] failed to read credentials for worker=#{worker_id}: #{e.message}"
+                log.error "[identity:vault] failed to read credentials for worker=#{worker_id}: #{e.message}"
                 nil
               end
 
@@ -61,10 +63,10 @@ module Legion
 
                 path = secret_path(worker_id)
                 Legion::Crypt.delete(path)
-                Legion::Logging.info "[identity:vault] deleted Entra credentials for worker=#{worker_id}"
+                log.info "[identity:vault] deleted Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
-                Legion::Logging.error "[identity:vault] failed to delete credentials for worker=#{worker_id}: #{e.message}"
+                log.error "[identity:vault] failed to delete credentials for worker=#{worker_id}: #{e.message}"
                 false
               end
 

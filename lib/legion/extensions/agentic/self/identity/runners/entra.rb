@@ -61,7 +61,7 @@ module Legion
                     audience: app_id
                   )
 
-                  log.debug "[identity:entra] token validated: worker=#{worker_id}"
+                  log.debug { "[identity:entra] token validated: worker=#{worker_id}" }
 
                   return {
                     valid:        true,
@@ -75,7 +75,7 @@ module Legion
                 end
 
                 # No token provided — return identity info without token validation
-                log.debug "[identity:entra] validate (no token): worker=#{worker_id} entra_app=#{app_id}"
+                log.debug { "[identity:entra] validate (no token): worker=#{worker_id} entra_app=#{app_id}" }
 
                 {
                   valid:        true,
@@ -108,7 +108,7 @@ module Legion
 
                 creds = resolve_graph_credentials
                 unless creds
-                  log.debug "[identity:entra] sync_owner fallback to local: worker=#{worker_id}"
+                  log.debug { "[identity:entra] sync_owner fallback to local: worker=#{worker_id}" }
                   return { synced: true, worker_id: worker_id, source: :local,
                            owner_msid: worker[:owner_msid], synced_at: Time.now.utc }
                 end
@@ -187,7 +187,11 @@ module Legion
               # does not have Application.ReadWrite.All.
               # Falls back to local-only scan when Graph API credentials unavailable.
               def check_orphans(**)
-                return { orphans: [], checked: 0, source: :unavailable } unless data_connected?
+                unless data_connected?
+                  log.warn { 'action=check_orphans status=skipped reason=data_unavailable' }
+                  return { orphans: [], checked: 0, source: :unavailable }
+                end
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
 
                 active_workers = Legion::Data::Model::DigitalWorker.where(lifecycle_state: 'active').all
                 orphans = []
@@ -218,7 +222,10 @@ module Legion
                 end
 
                 source = conn ? :graph_api : :local
-                log.debug "[identity:entra] orphan check (#{source}): scanned #{active_workers.size}, skipped #{skipped}"
+                log.info do
+                  "action=check_orphans source=#{source} scanned=#{active_workers.size} skipped=#{skipped} orphans=#{orphans.size} " \
+                    "elapsed_ms=#{::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started}"
+                end
 
                 {
                   orphans:    orphans.map { |w| { worker_id: w.worker_id, owner_msid: w.owner_msid, reason: :entra_orphan } },
@@ -241,6 +248,7 @@ module Legion
                 group_map = rbac[:group_map].transform_keys(&:to_s)
                 matched = Array(groups).filter_map { |oid| group_map[oid.to_s] }.uniq
                 matched = [rbac[:default_role]] if matched.empty?
+                log.debug { "action=resolve_governance_roles groups=#{Array(groups).size} matched=#{matched.size}" }
                 { success: true, groups: groups, roles: matched }
               end
 
@@ -248,6 +256,7 @@ module Legion
                 unless force
                   cached = Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.fetch(worker_id: worker_id)
                   if cached && !Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.approaching_expiry?(worker_id: worker_id)
+                    log.debug { 'action=refresh_access_token status=reused source=cache' }
                     return { refreshed: false, worker_id: worker_id, source: :cache, expires_at: cached[:expires_at] }
                   end
                 end
@@ -280,6 +289,7 @@ module Legion
                 expires_in = body.fetch(:expires_in, ttl).to_i
                 Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.store(worker_id: worker_id, token: body[:access_token], expires_in: expires_in)
 
+                log.debug { 'action=refresh_access_token status=refreshed' }
                 { refreshed: true, worker_id: worker_id, expires_at: Time.now + expires_in }
               rescue IOError, SystemCallError, Timeout::Error, Faraday::Error, Legion::JSON::ParseError => e
                 handle_exception(e, level: :warn, operation: :refresh_access_token)
@@ -324,7 +334,11 @@ module Legion
               end
 
               def credential_refresh_cycle(**)
-                return { workers_checked: 0, error: 'data_unavailable' } unless data_connected?
+                unless data_connected?
+                  log.warn { 'action=credential_refresh_cycle status=skipped reason=data_unavailable' }
+                  return { workers_checked: 0, error: 'data_unavailable' }
+                end
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
 
                 workers = Legion::Data::Model::DigitalWorker.where(lifecycle_state: 'active').all
                 results = { workers_checked: 0, refreshed: 0, warned: 0 }
@@ -341,6 +355,10 @@ module Legion
                   results[:warned] += 1 if rotation_result[:action_required]
                 end
 
+                log.info do
+                  "action=credential_refresh_cycle checked=#{results[:workers_checked]} refreshed=#{results[:refreshed]} warned=#{results[:warned]} " \
+                    "elapsed_ms=#{::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started}"
+                end
                 results
               rescue IOError, SystemCallError, Timeout::Error, Sequel::Error => e
                 handle_exception(e, level: :warn, operation: :credential_refresh_cycle)

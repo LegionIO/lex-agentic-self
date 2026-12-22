@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'securerandom'
 
 module Legion
@@ -9,6 +11,7 @@ module Legion
         module MetacognitiveMonitoring
           module Runners
             module MetacognitiveMonitoring
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -26,8 +29,10 @@ module Legion
                   effort:               effort
                 )
 
-                log.debug "[metacognitive] record_judgment type=#{type_sym} domain=#{domain} " \
-                          "confidence=#{judgment.predicted_confidence.round(2)} id=#{judgment.id[0..7]}"
+                log.debug do
+                  "[metacognitive] record_judgment type=#{type_sym} domain=#{domain} " \
+                    "confidence=#{judgment.predicted_confidence.round(2)} id=#{judgment.id[0..7]}"
+                end
 
                 { success: true, judgment_id: judgment.id, judgment: judgment.to_h }
               end
@@ -37,7 +42,7 @@ module Legion
                 judgment = eng.resolve_judgment(judgment_id: judgment_id, actual_outcome: actual_outcome)
 
                 unless judgment
-                  log.debug "[metacognitive] resolve_judgment not_found id=#{judgment_id[0..7]}"
+                  log.debug { "[metacognitive] resolve_judgment not_found id=#{judgment_id[0..7]}" }
                   return { success: false, error: :not_found }
                 end
 
@@ -51,7 +56,7 @@ module Legion
                 eng      = engine || monitoring_engine
                 judgment = eng.feeling_of_knowing(domain: domain, query: query)
 
-                log.debug "[metacognitive] fok domain=#{domain} confidence=#{judgment.predicted_confidence.round(2)}"
+                log.debug { "[metacognitive] fok domain=#{domain} confidence=#{judgment.predicted_confidence.round(2)}" }
 
                 {
                   success:              true,
@@ -66,7 +71,7 @@ module Legion
                 eng      = engine || monitoring_engine
                 judgment = eng.judgment_of_learning(domain: domain, content: content)
 
-                log.debug "[metacognitive] jol domain=#{domain} confidence=#{judgment.predicted_confidence.round(2)}"
+                log.debug { "[metacognitive] jol domain=#{domain} confidence=#{judgment.predicted_confidence.round(2)}" }
 
                 {
                   success:              true,
@@ -81,7 +86,7 @@ module Legion
                 eng      = engine || monitoring_engine
                 findings = eng.detect_overconfidence
 
-                log.debug "[metacognitive] overconfidence_scan count=#{findings.size}"
+                log.debug { "[metacognitive] overconfidence_scan count=#{findings.size}" }
 
                 {
                   success:  true,
@@ -94,7 +99,7 @@ module Legion
                 eng      = engine || monitoring_engine
                 findings = eng.detect_underconfidence
 
-                log.debug "[metacognitive] underconfidence_scan count=#{findings.size}"
+                log.debug { "[metacognitive] underconfidence_scan count=#{findings.size}" }
 
                 {
                   success:  true,
@@ -107,7 +112,7 @@ module Legion
                 eng    = engine || monitoring_engine
                 report = eng.calibration_report
 
-                log.debug "[metacognitive] calibration_report domains=#{report[:by_domain].size}"
+                log.debug { "[metacognitive] calibration_report domains=#{report[:by_domain].size}" }
 
                 { success: true, report: report }
               end
@@ -116,7 +121,7 @@ module Legion
                 eng    = engine || monitoring_engine
                 report = eng.monitoring_report
 
-                log.debug "[metacognitive] monitoring_report total=#{report[:total_judgments]}"
+                log.debug { "[metacognitive] monitoring_report total=#{report[:total_judgments]}" }
 
                 { success: true, report: report }
               end
@@ -127,6 +132,7 @@ module Legion
 
                 label = Helpers::EFFORT_LABELS.find { |range, _| range.cover?(effort) }&.last
 
+                log.debug { "action=average_effort window=#{window} label=#{label}" }
                 { success: true, average_effort: effort, effort_label: label, window: window }
               end
 
@@ -134,6 +140,7 @@ module Legion
                 eng   = engine || monitoring_engine
                 curve = eng.calibration.calibration_curve(bins: bins)
 
+                log.debug { "action=calibration_curve bins=#{bins}" }
                 { success: true, bins: bins, curve: curve }
               end
 

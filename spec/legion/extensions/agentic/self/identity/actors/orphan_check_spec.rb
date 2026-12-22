@@ -8,6 +8,15 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck d
 
   let(:disabled_values) { [nil, false, 'true', 1] }
 
+  it 'records a disabled maintenance decision without dispatching or connecting to Data' do
+    events = []
+    allow(actor.log).to receive(:debug) { |&block| events << block.call }
+    expect(actor).not_to receive(:data_connected?)
+    expect(actor.manual).to eq(skipped: true, reason: :maintenance_disabled)
+    expect(events).to include(a_string_including('action=maintenance_admission', 'enabled=false'),
+                              a_string_including('action=maintenance status=skipped', 'reason=maintenance_disabled'))
+  end
+
   describe 'the default interval' do
     it 'is 14400 seconds (4 hours)' do
       expect(Legion::Extensions::Agentic::Self.default_settings[:identity][:entra][:orphan_check_interval]).to eq(14_400)

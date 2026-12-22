@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'digest/sha2'
 require 'legion/json'
@@ -28,6 +30,8 @@ module Legion
         # Owned by the caller for one agent and authenticated partner. Storage,
         # replay protection and lifecycle barriers belong to the host.
         class Session
+          include Legion::Logging::Helper
+
           SCHEMA_VERSION = 1
 
           def initialize(agent_id:, identity:, **)
@@ -47,23 +51,30 @@ module Legion
             measurements = dimensions(observations)
             # Validate identity limits before the personality model can change.
             Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: Legion::Extensions::Agentic::Self.settings[:identity])
-            @lock.synchronize do
+            outcome = @lock.synchronize do
               changed = @personality.personality_store.update(tick_results: tick_results)
               @fingerprint.observe_all(observations: measurements)
               identity = { observation_count: @fingerprint.observation_count, maturity: @fingerprint.maturity,
                            dimensions_observed: measurements.keys }
               { updated: changed || measurements.any?, identity: identity, personality: @personality.personality_profile }
             end
+            log.debug do
+              "action=observe_tick updated=#{outcome[:updated]} dimensions=#{measurements.size} observations=#{outcome[:identity][:observation_count]}"
+            end
+            outcome
           end
 
           # Call before observe_tick. Report drift only against an observed baseline.
           def check_entropy(observations: {}, **)
             measurements = dimensions(observations)
-            return { status: :skipped, meaningful: false, reason: :no_observations } if measurements.empty?
+            if measurements.empty?
+              log.debug { 'action=check_entropy status=skipped reason=no_observations' }
+              return { status: :skipped, meaningful: false, reason: :no_observations }
+            end
 
-            @lock.synchronize do
+            result = @lock.synchronize do
               measurements.select! { |key, _| @fingerprint.model[key][:observations].positive? }
-              return { status: :deferred, meaningful: false, reason: :no_baseline } if measurements.empty?
+              next { status: :deferred, meaningful: false, reason: :no_baseline } if measurements.empty?
 
               entropy = @fingerprint.current_entropy(observations: measurements)
               classification = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions.classify_entropy(entropy: entropy)
@@ -71,13 +82,20 @@ module Legion
                 classification: classification, in_range: classification == :normal,
                 dimensions_observed: measurements.keys, observation_count: @fingerprint.observation_count }
             end
+            log.debug { "action=check_entropy status=#{result[:status]} outcome=#{result[:reason] || result[:classification]} dimensions=#{measurements.size}" }
+            result
           end
 
           def reflect(tick_results:, **)
             metrics = Legion::Extensions::Agentic::Self::TickMetrics.extract(tick_results: tick_results)
-            return { status: :skipped, meaningful: false, reason: :no_measurements } if metrics.empty?
+            if metrics.empty?
+              log.debug { 'action=reflect status=skipped reason=no_measurements' }
+              return { status: :skipped, meaningful: false, reason: :no_measurements }
+            end
 
-            @lock.synchronize { @reflection.reflect(tick_results: metrics, enhance: false) }
+            result = @lock.synchronize { @reflection.reflect(tick_results: metrics, enhance: false) }
+            log.debug { "action=reflect status=completed measured=#{metrics.size} reflections=#{result[:reflections_generated]}" }
+            result
           end
 
           def personality_profile(**)
@@ -117,6 +135,7 @@ module Legion
               @personality = personality
               @reflection = reflection
             end
+            log.debug { "action=restore status=completed schema=#{SCHEMA_VERSION}" }
             true
           end
 

@@ -18,7 +18,10 @@ module Legion
               def enabled?
                 identity = Legion::Extensions::Agentic::Self.settings[:identity]
                 entra = identity[:entra] if identity.is_a?(Hash)
-                entra.is_a?(Hash) && entra[maintenance_switch] == true && data_connected? == true
+                permitted = entra.is_a?(Hash) && entra[maintenance_switch] == true
+                enabled = permitted && data_connected? == true
+                log.debug { "action=maintenance_admission switch=#{maintenance_switch} permitted=#{permitted} enabled=#{enabled}" }
+                enabled
               rescue IOError, SystemCallError => e
                 handle_exception(e, level: :warn, operation: :identity_actor_enabled)
                 false
@@ -27,7 +30,10 @@ module Legion
               # Every checks enabled? on admission. Recheck before dispatch in
               # case the operator disabled a timer that is already running.
               def manual
-                return { skipped: true, reason: :maintenance_disabled } unless enabled?
+                unless enabled?
+                  log.debug { "action=maintenance status=skipped switch=#{maintenance_switch} reason=maintenance_disabled" }
+                  return { skipped: true, reason: :maintenance_disabled }
+                end
 
                 super
               end

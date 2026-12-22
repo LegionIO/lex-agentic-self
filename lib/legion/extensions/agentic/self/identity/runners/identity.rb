@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,7 @@ module Legion
         module Identity
           module Runners
             module Identity
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -14,8 +17,10 @@ module Legion
                 fingerprint = identity_fingerprint
                 fingerprint.observe(dimension: dimension, value: value)
 
-                log.debug "[identity] observe: dim=#{dimension} val=#{value.round(2)} " \
-                          "obs=#{fingerprint.observation_count} maturity=#{fingerprint.maturity}"
+                log.debug do
+                  "[identity] observe: dim=#{dimension} val=#{value.round(2)} " \
+                    "obs=#{fingerprint.observation_count} maturity=#{fingerprint.maturity}"
+                end
                 {
                   dimension:         dimension,
                   recorded:          true,
@@ -28,8 +33,10 @@ module Legion
                 fingerprint = identity_fingerprint
                 fingerprint.observe_all(observations: observations)
 
-                log.debug "[identity] observe_all: dims=#{observations.keys.join(',')} " \
-                          "obs=#{fingerprint.observation_count} maturity=#{fingerprint.maturity}"
+                log.debug do
+                  "[identity] observe_all: dims=#{observations.keys.join(',')} " \
+                    "obs=#{fingerprint.observation_count} maturity=#{fingerprint.maturity}"
+                end
                 {
                   dimensions_observed: observations.keys,
                   observation_count:   fingerprint.observation_count,
@@ -60,7 +67,7 @@ module Legion
                   result[:action] = :trigger_verification
                   log.warn "[identity] low entropy detected: #{entropy.round(3)} trend=#{trend} - possible automation"
                 else
-                  log.debug "[identity] entropy check: #{entropy.round(3)} classification=#{classification} trend=#{trend}"
+                  log.debug { "[identity] entropy check: #{entropy.round(3)} classification=#{classification} trend=#{trend}" }
                 end
 
                 result
@@ -68,11 +75,12 @@ module Legion
 
               def identity_status(**)
                 fingerprint = identity_fingerprint
-                log.debug "[identity] status: maturity=#{fingerprint.maturity} observations=#{fingerprint.observation_count}"
+                log.debug { "[identity] status: maturity=#{fingerprint.maturity} observations=#{fingerprint.observation_count}" }
                 fingerprint.to_h
               end
 
               def identity_maturity(**)
+                log.debug { "action=identity_maturity maturity=#{identity_fingerprint.maturity}" }
                 { maturity: identity_fingerprint.maturity }
               end
 

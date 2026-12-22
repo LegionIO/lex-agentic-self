@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.22] - 2026-12-22
+
+### Added
+- Report eligible initiative candidates, feedback and check counts, selected reasons and abstentions. Log scoped tick measurements, entropy deferrals, and accepted dream categories.
+- Trace direct runners and actor decisions through the native logger. Report reflection and dialogue model sizes, elapsed times and rejected responses. Record identity maintenance admission, skipped work and totals.
+
 ## [0.1.21] - 2026-12-22
 
 ### Added

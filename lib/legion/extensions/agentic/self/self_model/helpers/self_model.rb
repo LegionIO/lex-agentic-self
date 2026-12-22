@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/self_model/helpers/capability'
 require 'legion/extensions/agentic/self/self_model/helpers/knowledge_domain'
@@ -11,6 +13,8 @@ module Legion
         module SelfModel
           module Helpers
             class SelfModel
+              extend Legion::Logging::Helper
+
               METHOD_LABEL = /\A[a-z][a-z0-9_.-]{0,63}\z/
               VALID_OUTCOMES = [true, false].freeze
 
@@ -38,7 +42,12 @@ module Legion
                   model.record_outcome(capability_id: capability.id, predicted: capability.competence, actual: row[:success])
                   yield row if block_given?
                 end
-                methods.transform_values { |capability| capability.to_h.slice(:competence, :attempts, :successes) }
+                scores = methods.transform_values { |capability| capability.to_h.slice(:competence, :attempts, :successes) }
+                log.debug do
+                  "action=method_competence history=#{outcomes.size} methods=#{scores.size} attempts=#{model.history.size} " \
+                    "successes=#{scores.values.sum { |score| score[:successes] }}"
+                end
+                scores
               end
 
               attr_reader :capabilities, :knowledge_domains, :predictions, :history
