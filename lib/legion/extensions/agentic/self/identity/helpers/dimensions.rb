@@ -41,7 +41,7 @@ module Legion
                   baseline = model[dim]
                   next 0.0 unless baseline && baseline[:observations].positive?
 
-                  # Standardize by sigma, retaining a minimum scale for constant baselines.
+                  # Standardize against the measured spread with a floor for constant samples.
                   sigma = [Math.sqrt(baseline[:variance].to_f), limits[:minimum_sigma]].max
                   (obs - baseline[:mean]).abs / sigma
                 end

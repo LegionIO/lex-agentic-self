@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
-require 'legion/logging'
+require 'legion/llm'
 require 'legion/json'
+require 'legion/json/helper'
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/version'
-require 'timeout'
 
 module Legion
   module Extensions
@@ -37,26 +37,26 @@ module Legion
                 Start with REFLECTION: followed by one or two sentences.
               PROMPT
 
-              extend Legion::Logging::Helper
+              extend Legion::LLM::Helper
+              extend Legion::JSON::Helper
 
               module_function
 
-              # Standalone clients do not require the host LLM runtime.
-              def available?
-                Legion.const_defined?(:LLM, false) && Legion::LLM.started?
-              end
+              def available?(**) = llm_connected?
 
               def enhance(prompt:, phase: 'reflection', **)
                 return unless available?
 
-                request(prompt: prompt, phase: phase)
+                response = llm_chat(message: prompt, system: SYSTEM_PROMPT, **request_options(phase: phase))
+                response_text(response: response)
               end
 
               def enhance_reflection(monitors_data:, health_scores:, **)
                 return unless available?
 
                 prompt = build_enhance_reflection_prompt(monitors_data: monitors_data, health_scores: health_scores)
-                text = request(prompt: prompt, phase: 'reflection')
+                response = llm_chat(message: prompt, system: SYSTEM_PROMPT, **request_options(phase: 'reflection'))
+                text = response_text(response: response)
                 parse_enhance_reflection_response(text) if text
               end
 
@@ -66,28 +66,27 @@ module Legion
                 evidence = dream_evidence(dream_results: dream_results)
                 return if evidence.empty?
 
-                text = request(prompt: Legion::JSON.dump(evidence), phase: 'dream_reflection', system: DREAM_PROMPT)
+                response = llm_chat(message: json_dump(evidence), system: DREAM_PROMPT, **request_options(phase: 'dream_reflection'))
+                text = response_text(response: response)
                 parse_reflect_on_dream_response(text) if text
               end
 
-              def request(prompt:, phase:, system: SYSTEM_PROMPT, **)
+              def request_options(phase:)
                 client = "lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}"
                 caller = {
                   extension: 'lex-agentic-self', mode: :reflection, phase: phase,
                   class: name, client: client, user_agent: client,
                   requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
                 }
-                response = Legion::LLM.chat(
-                  message: prompt, system: system, caller: caller, debate: false,
-                  tools: [], tool_choice: { mode: :none }
-                )
+                { caller: caller, debate: false, tools: [], tool_choice: { mode: :none } }
+              end
+              private_class_method :request_options
+
+              def response_text(response:)
                 text = response&.message&.dig(:content)
                 text.strip if text.is_a?(String) && !text.strip.empty?
-              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
-                handle_exception(e, level: :warn, operation: phase)
-                nil
               end
-              private_class_method :request
+              private_class_method :response_text
 
               def build_enhance_reflection_prompt(monitors_data:, health_scores:)
                 metrics_lines = format_monitors_data(monitors_data)

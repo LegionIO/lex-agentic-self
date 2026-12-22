@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.20] - 2026-12-22
+
+### Fixed
+- SelfTalk and Reflection use the native chat helper from `legion-llm` 0.16.61 and read the completed assistant message. Each request carries its system prompt, service identity and explicit settings for tools and debate.
+- Propagate readiness, routing and provider failures to callers. Standalone clients can still use the local dialogue and reflection engines when the service is stopped or the answer is unusable.
+- Load the SelfTalk client independently of host discovery.
+
 ## [0.1.19] - 2026-12-18
 
 ### Dependencies

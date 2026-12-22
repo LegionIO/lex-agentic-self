@@ -126,10 +126,14 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
     end
 
     before do
-      stub_const('Legion::LLM', Module.new)
-      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
       allow(Legion::LLM).to receive(:started?).and_return(true)
       allow(Legion::LLM).to receive(:chat).and_return(fake_response)
+    end
+
+    it 'surfaces inference failures during post-tick reflection' do
+      allow(Legion::LLM).to receive(:chat).and_raise(Legion::LLM::ProviderError, 'provider failed')
+      expect { client.reflect(tick_results: { prediction_engine: { confidence: 0.1 } }) }
+        .to raise_error(Legion::LLM::ProviderError, 'provider failed')
     end
 
     it 'replaces mechanical observation text with LLM-generated text' do
@@ -182,14 +186,13 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
     end
 
     it 'uses a single completed inference response for dream reflection' do
-      llm = Module.new
-      stub_const('Legion::LLM', llm)
-      allow(llm).to receive(:started?).and_return(true)
-      completed = Data.define(:message).new(message: { content: 'REFLECTION: I found the missing check.' })
-      expect(llm).to receive(:chat).once.with(hash_including(
-                                                message: a_string_including('missing check'), system: a_string_including('reflection'),
-                                                caller: hash_including(requested_by: hash_including(type: :service)), debate: false
-                                              )).and_return(completed)
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      completed = Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dream',
+                                                         message: { role: :assistant, content: 'REFLECTION: I found the missing check.' })
+      expect(Legion::LLM).to receive(:chat).once.with(hash_including(
+                                                        message: a_string_including('missing check'), system: a_string_including('reflection'),
+                                                        caller: hash_including(requested_by: hash_including(type: :service)), debate: false
+                                                      )).and_return(completed)
       expect(client.reflect_on_dream(dream_results: { evidence: { questions: ['What is the missing check?'] } }))
         .to include(source: :llm, reflection: 'I found the missing check.')
     end
@@ -202,10 +205,14 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
       end
 
       before do
-        stub_const('Legion::LLM', Module.new)
-        stub_const('Legion::LLM::LLMError', Class.new(StandardError))
         allow(Legion::LLM).to receive(:started?).and_return(true)
         allow(Legion::LLM).to receive(:chat).and_return(fake_response)
+      end
+
+      it 'propagates a failed dream request to the caller' do
+        allow(Legion::LLM).to receive(:chat).and_raise(Legion::LLM::Errors::InvalidRequest, 'invalid evidence')
+        expect { client.reflect_on_dream(dream_results: { evidence: { questions: ['What changed?'] } }) }
+          .to raise_error(Legion::LLM::Errors::InvalidRequest, 'invalid evidence')
       end
 
       it 'keeps a scoped local reflection grounded without spending the narration request' do

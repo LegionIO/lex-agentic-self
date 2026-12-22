@@ -1,81 +1,72 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer do
-  let(:enhancer_mod) { described_class }
+  def reply(content:)
+    Legion::LLM::Inference::Response.build(
+      request_id: 'request', conversation_id: 'reflection', message: { role: :assistant, content: content }
+    )
+  end
 
   describe '.enhance' do
     it 'uses the normal one-shot chat request and reads the completed message' do
-      llm = Module.new
-      stub_const('Legion::LLM', llm)
-      allow(llm).to receive(:started?).and_return(true)
-      response = Data.define(:message).new(message: { content: 'reflected' })
-      expect(llm).to receive(:chat).once.with(hash_including(
-                                                message: 'reflect on this', system: described_class::SYSTEM_PROMPT, tools: [],
-                                                tool_choice: { mode: :none }, debate: false,
-                                                caller: hash_including(phase: 'reflection', class: described_class.name,
-                                                                       client: "lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}",
-                                                                       requested_by: hash_including(type: :service, credential: :internal))
-                                              )).and_return(response)
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      response = reply(content: 'reflected')
+      expect(Legion::LLM).to receive(:chat).once.with(hash_including(
+                                                        message: 'reflect on this', system: described_class::SYSTEM_PROMPT, tools: [],
+                                                        tool_choice: { mode: :none }, debate: false,
+                                                        caller: hash_including(phase: 'reflection', class: described_class.name,
+                                                                               client: "lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}",
+                                                                               requested_by: hash_including(type: :service, credential: :internal))
+                                                      )).and_return(response)
 
-      expect(enhancer_mod.enhance(prompt: 'reflect on this')).to eq('reflected')
+      expect(described_class.enhance(prompt: 'reflect on this')).to eq('reflected')
     end
 
     it 'returns nil when not available' do
-      allow(enhancer_mod).to receive(:available?).and_return(false)
-      expect(enhancer_mod.enhance(prompt: 'hello')).to be_nil
+      allow(Legion::LLM).to receive(:started?).and_return(false)
+      expect(Legion::LLM).not_to receive(:chat)
+      expect(described_class.enhance(prompt: 'hello')).to be_nil
+    end
+
+    it 'propagates invalid requests without trying another call' do
+      expect(Legion::LLM).to receive(:chat).once.and_raise(Legion::LLM::Errors::InvalidRequest, 'invalid prompt')
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect { described_class.enhance(prompt: 'reflect') }.to raise_error(Legion::LLM::Errors::InvalidRequest, 'invalid prompt')
     end
 
     it 'accepts extra context but never forwards caller-supplied request options' do
-      stub_const('Legion::LLM', Module.new)
       allow(Legion::LLM).to receive(:started?).and_return(true)
       expect(Legion::LLM).to receive(:chat).once do |**request|
         expect(request).not_to have_key(:unexpected)
         expect(request).to include(message: 'hello', system: described_class::SYSTEM_PROMPT, tools: [])
         nil
       end
-      expect(enhancer_mod.enhance(prompt: 'hello', unexpected: true, system: 'override', tools: ['side effect'])).to be_nil
+      expect(described_class.enhance(prompt: 'hello', unexpected: true, system: 'override', tools: ['side effect'])).to be_nil
     end
   end
 
   describe '.available?' do
-    context 'when Legion::LLM is not defined' do
-      it 'returns a falsy value' do
-        # Legion::LLM is not defined in the test environment
-        expect(described_class.available?).to be_falsy
-      end
+    it 'checks the native service without starting it' do
+      expect(described_class.method(:llm_connected?).owner).to be(Legion::LLM::Helper)
+      expect(described_class.method(:llm_chat).owner).to be(Legion::LLM::Helper)
+      expect(Legion::LLM).not_to receive(:start)
+      expect(described_class.available?).to be(false)
     end
 
-    context 'when Legion::LLM is defined but not started' do
-      before do
-        stub_const('Legion::LLM', double(respond_to?: true, started?: false))
-      end
-
-      it 'returns false' do
-        expect(described_class.available?).to be false
-      end
+    it 'returns true when the service has started' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect(described_class.available?).to be(true)
     end
 
-    context 'when Legion::LLM is started' do
-      before do
-        stub_const('Legion::LLM', double(respond_to?: true, started?: true))
-      end
-
-      it 'returns true' do
-        expect(described_class.available?).to be true
-      end
-    end
-
-    it 'surfaces a programming error instead of reporting an unavailable provider' do
-      llm = Module.new
-      stub_const('Legion::LLM', llm)
-      allow(llm).to receive(:started?).and_raise(NoMethodError, 'bad integration')
+    it 'surfaces a programming error in the availability check' do
+      allow(Legion::LLM).to receive(:started?).and_raise(NoMethodError, 'bad integration')
       expect { described_class.available? }.to raise_error(NoMethodError, 'bad integration')
     end
   end
 
   describe '.enhance_reflection' do
     let(:fake_response) do
-      double(message: { content: <<~TEXT })
+      reply(content: <<~TEXT)
         EMOTION: My arousal is elevated at 0.7 while stability holds at 0.8, suggesting urgency without destabilization.
         PREDICTION: Confidence at 65% with a declining trend and 3 pending predictions signals I am losing ground in forward modeling.
         MEMORY: Memory health appears nominal with no concerning decay patterns detected this cycle.
@@ -115,8 +106,6 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
     end
 
     before do
-      stub_const('Legion::LLM', Module.new)
-      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
       allow(Legion::LLM).to receive(:started?).and_return(true)
       allow(Legion::LLM).to receive(:chat).and_return(fake_response)
     end
@@ -141,7 +130,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
     end
 
     context 'when LLM returns nil content' do
-      before { allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: nil })) }
+      before { allow(Legion::LLM).to receive(:chat).and_return(reply(content: nil)) }
 
       it 'returns nil' do
         result = described_class.enhance_reflection(
@@ -152,24 +141,17 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       end
     end
 
-    context 'when LLM raises an error' do
-      before { allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'LLM timeout') }
-
-      it 'returns nil and logs a warning' do
-        expect(described_class).to receive(:handle_exception)
-          .with(an_instance_of(IOError), level: :warn, operation: 'reflection')
-        result = described_class.enhance_reflection(
-          monitors_data: monitors_data,
-          health_scores: health_scores
-        )
-        expect(result).to be_nil
-      end
+    it 'propagates the original post-tick request failure' do
+      error = Legion::LLM::ProviderError.new('request failed')
+      allow(Legion::LLM).to receive(:chat).and_raise(error)
+      expect { described_class.enhance_reflection(monitors_data: monitors_data, health_scores: health_scores) }
+        .to(raise_error { |raised| expect(raised).to equal(error) })
     end
   end
 
   describe '.reflect_on_dream' do
     let(:fake_response) do
-      double(message: { content: <<~TEXT })
+      reply(content: <<~TEXT)
         REFLECTION: The dream cycle surfaced 3 unresolved traces and resolved 1 contradiction. Memory consolidation is progressing normally with agenda items focused on identity coherence.
       TEXT
     end
@@ -183,8 +165,6 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
     end
 
     before do
-      stub_const('Legion::LLM', Module.new)
-      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
       allow(Legion::LLM).to receive(:started?).and_return(true)
       allow(Legion::LLM).to receive(:chat).and_return(fake_response)
     end
@@ -220,7 +200,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
     end
 
     context 'when LLM returns nil content' do
-      before { allow(Legion::LLM).to receive(:chat).and_return(double(message: { content: nil })) }
+      before { allow(Legion::LLM).to receive(:chat).and_return(reply(content: nil)) }
 
       it 'returns nil' do
         result = described_class.reflect_on_dream(dream_results: dream_results)
@@ -228,15 +208,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       end
     end
 
-    context 'when LLM raises an error' do
-      before { allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'model error') }
-
-      it 'returns nil and logs a warning' do
-        expect(described_class).to receive(:handle_exception)
-          .with(an_instance_of(IOError), level: :warn, operation: 'dream_reflection')
-        result = described_class.reflect_on_dream(dream_results: dream_results)
-        expect(result).to be_nil
-      end
+    it 'propagates I/O errors from dream reflection' do
+      allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'model error')
+      expect { described_class.reflect_on_dream(dream_results: dream_results) }.to raise_error(IOError, 'model error')
     end
   end
 end

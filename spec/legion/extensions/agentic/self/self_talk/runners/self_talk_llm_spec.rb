@@ -15,6 +15,37 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Runners::SelfTalk, '
     result[:dialogue][:id]
   end
 
+  describe 'native chat' do
+    let(:voice_id) { register_voice }
+    let(:dialogue_id) { start_dialogue }
+
+    before { allow(Legion::LLM).to receive(:started?).and_return(true) }
+
+    it 'records the completed turn and uses it when requesting the conclusion' do
+      turn = Legion::LLM::Inference::Response.build(request_id: 'turn', conversation_id: dialogue_id,
+                                                    message: { role: :assistant, content: "POSITION: question\nCONTENT: Who verified the rollback?" })
+      summary = Legion::LLM::Inference::Response.build(request_id: 'summary', conversation_id: dialogue_id,
+                                                       message: { role: :assistant, content: "RECOMMENDATION: abstain\nSUMMARY: Verify the rollback first." })
+      expect(Legion::LLM).to receive(:chat).once.with(hash_including(message: a_string_including('Shall we proceed?'))).ordered.and_return(turn)
+      expect(Legion::LLM).to receive(:chat).once.with(hash_including(message: a_string_including('Who verified the rollback?'))).ordered.and_return(summary)
+
+      result = client.generate_voice_turn(dialogue_id: dialogue_id, voice_id: voice_id)
+      expect(result).to include(source: :llm, turn: include(content: 'Who verified the rollback?', position: :question))
+      expect(client.conclude_dialogue(dialogue_id: dialogue_id)).to include(concluded: true)
+      expect(client.dialogue_report(dialogue_id: dialogue_id)[:dialogue]).to include(turn_count: 1, conclusion: 'Verify the rollback first.')
+    end
+
+    it 'leaves the dialogue open and unchanged after failed requests' do
+      failure = Legion::LLM::Errors::NoLaneAvailable.new
+      allow(Legion::LLM).to receive(:chat).and_raise(failure)
+      expect { client.generate_voice_turn(dialogue_id: dialogue_id, voice_id: voice_id) }
+        .to(raise_error { |raised| expect(raised).to equal(failure) })
+      expect { client.conclude_dialogue(dialogue_id: dialogue_id) }
+        .to(raise_error { |raised| expect(raised).to equal(failure) })
+      expect(client.dialogue_report(dialogue_id: dialogue_id)[:dialogue]).to include(status: :open, turn_count: 0, conclusion: nil)
+    end
+  end
+
   describe '#generate_voice_turn' do
     context 'when LLM is available and returns a valid turn' do
       before do

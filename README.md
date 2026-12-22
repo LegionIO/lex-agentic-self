@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.19
+**Version**: 0.1.20
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -30,10 +30,12 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 | `Self::DefaultModeNetwork` | DMN analog — active during self-referential processing |
 | `Self::RelationshipArc` | Tracks relationship milestones and bond progression with other agents; stamps NarrativeIdentity episodes on milestone events |
 
-Reflection and SelfTalk each make a single `Legion::LLM.chat` request for an
-assisted operation. The reflection helper accepts a `prompt:` keyword and reads
-the completed message. An unavailable model, an empty answer or a provider
-failure leaves the mechanical reflection in place.
+Reflection and SelfTalk use `Legion::LLM::Helper#llm_chat` once per assisted
+operation. Each request includes the system prompt and service identity and
+sets `tools: []`, `tool_choice: { mode: :none }` and `debate: false`.
+Reflection accepts a `prompt:` keyword. The helpers read `response.message[:content]`.
+The runners use local results when the service is stopped or the reply has
+no usable text. Readiness, routing and provider errors propagate to the caller.
 
 Dream reflection accepts screened text in `dream_results[:evidence]`. Counts
 and raw phase records stay local. With `enhance: false`, Self selects a concrete
@@ -258,7 +260,7 @@ Graph administration.
 
 ## Dependencies
 
-Runtime: `legion-cache`, `legion-crypt`, `legion-data >= 1.11.12`, `legion-json`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport`, `faraday ~> 2.0` (for Identity Microsoft Graph API calls).
+The gem requires `legion-cache`, `legion-crypt`, `legion-data >= 1.11.12`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service.
 
 Initiative selection uses `lex-agentic-affect`, `lex-agentic-learning`,
 `lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.7

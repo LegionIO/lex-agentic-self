@@ -152,12 +152,20 @@ RSpec.describe Legion::Extensions::Agentic::Self, 'settings' do
   end
 
   it 'loads each nested client in a fresh process before host discovery' do
+    dialogue = <<~RUBY
+      client = Legion::Extensions::Agentic::Self::SelfTalk::Client.new
+      voice = client.register_voice(name: 'Reviewer', voice_type: :critic)
+      dialogue = client.start_dialogue(topic: 'Read the report')
+      result = client.generate_voice_turn(dialogue_id: dialogue[:dialogue][:id], voice_id: voice[:voice][:id])
+      result[:source] == :mechanical && !Legion::LLM.started?
+    RUBY
     checks = {
       'identity'      => 'Legion::Extensions::Agentic::Self::Identity::Client.new.identity_status[:maturity] == :nascent',
       'metacognition' => 'Legion::Extensions::Agentic::Self::Metacognition::Client.new.introspect[:cognitive][:status] == :no_tick_data',
       'personality'   => 'Legion::Extensions::Agentic::Self::Personality::Client.new.personality_profile[:traits][:openness] == 0.5',
       'self_model'    => 'Legion::Extensions::Agentic::Self::SelfModel::Client.new.add_self_knowledge(name: "test")[:state] == :ignorant',
-      'reflection'    => 'Legion::Extensions::Agentic::Self::Reflection::Client.new.reflect(tick_results: {})[:cognitive_health] == 1.0'
+      'reflection'    => 'Legion::Extensions::Agentic::Self::Reflection::Client.new.reflect(tick_results: {})[:cognitive_health] == 1.0',
+      'self_talk'     => "begin\n#{dialogue}\nend"
     }
     Dir.mktmpdir do |dir|
       checks.each do |component, check|
