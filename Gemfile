@@ -7,8 +7,8 @@ gemspec
 # Pull request checks use the same sibling gems at pinned revisions.
 companions = File.expand_path('.ci-dependencies', __dir__)
 
-data_path = File.directory?(companions) ? File.join(companions, 'legion-data') : File.expand_path('../../legion-data', __dir__)
-gem 'legion-data', path: data_path, require: false if File.directory?(data_path)
+data_path = File.expand_path('../../legion-data', __dir__)
+gem 'legion-data', path: data_path, require: false if !File.directory?(companions) && File.directory?(data_path)
 
 gem 'rubocop-legion'
 gem 'sequel'
