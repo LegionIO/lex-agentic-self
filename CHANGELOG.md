@@ -8,6 +8,11 @@
 - Compare successive human judgments of verified work in the same domain and scope. When two methods tie, consistent positive feedback can favor an eligible clarification. Missing judgments carry no score.
 - Let mechanical dream reflection nominate an existing check or question by category and index. The host can forward that selection without copying reflection prose into a job.
 
+### Fixed
+- Accept only completed assistant text without tool calls in SelfTalk and Reflection. Failed, filtered or truncated replies cannot replace local observations, dream reflections, dialogue turns or conclusions.
+- Disable automatic identity maintenance by default. Credential refresh requires `rotation_enabled: true` and orphan checks require `orphan_check_enabled: true` in `extensions.agentic.self.identity.entra`. Both timers recheck permission and Data connectivity before dispatch.
+- Keep workers active after denied, throttled or transient directory failures. Only HTTP 404 or an explicitly disabled owner on a successful lookup can trigger an automatic pause.
+
 ## [0.1.20] - 2026-12-22
 
 ### Fixed

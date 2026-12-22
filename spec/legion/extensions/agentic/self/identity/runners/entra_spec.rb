@@ -582,24 +582,63 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
       end
     end
 
-    context 'when Graph API detects orphan (app deleted)' do
-      it 'auto-pauses the orphaned worker' do
-        active_worker = double('DigitalWorker', worker_id: 'worker-abc', owner_msid: 'alice@example.com',
-                                                entra_app_id: 'entra-app-abc', entra_object_id: 'obj-456')
-        allow(active_worker).to receive(:update)
+    context 'with a simulated directory lookup' do
+      let(:active_worker) do
+        double('DigitalWorker', worker_id: 'worker-abc', owner_msid: 'fixture-owner',
+                                entra_app_id: 'entra-app-abc', entra_object_id: 'obj-456')
+      end
+      let(:conn) { instance_double(Faraday::Connection) }
+      let(:application) { double('application', status: 200, success?: true) }
+
+      before do
         stub_data_model(build_model_double(active_all: [active_worker]))
-
-        allow(client).to receive(:resolve_graph_credentials)
-          .and_return({ tenant_id: 't', client_id: 'c', client_secret: 's' })
-        allow(Legion::Extensions::Agentic::Self::Identity::Helpers::GraphToken).to receive(:fetch).and_return('token')
-
-        conn = instance_double(Faraday::Connection)
+        allow(client).to receive(:resolve_graph_credentials).and_return({})
+        allow(Legion::Extensions::Agentic::Self::Identity::Helpers::GraphToken).to receive(:fetch).and_return(nil)
         allow(Legion::Extensions::Agentic::Self::Identity::Helpers::GraphClient).to receive(:connection).and_return(conn)
-        allow(conn).to receive(:get).with('applications/obj-456').and_return(double(success?: false))
+        stub_const('Legion::Events', Module.new)
+        allow(Legion::Events).to receive(:emit)
+      end
 
-        result = client.check_orphans
-        expect(result[:orphans].size).to eq(1)
-        expect(result[:source]).to eq(:graph_api)
+      it 'auto-pauses a worker after the application lookup returns 404' do
+        expect(conn).to receive(:get).once.with('applications/obj-456').and_return(double(status: 404, success?: false))
+        expect(active_worker).to receive(:update).once.with(lifecycle_state: 'paused', updated_at: a_kind_of(Time))
+        expect(client.check_orphans).to include(source: :graph_api, orphans: [include(worker_id: 'worker-abc')])
+        expect(Legion::Events).to have_received(:emit).with('worker.orphan_detected', hash_including(reason: :entra_app_deleted))
+      end
+
+      it 'recognizes a missing or explicitly disabled owner' do
+        allow(conn).to receive(:get).with('applications/obj-456').and_return(application)
+        allow(conn).to receive(:get).with('users/fixture-owner').and_return(
+          double(status: 404, success?: false), double(status: 200, success?: true, body: { 'accountEnabled' => false })
+        )
+        expect(active_worker).to receive(:update).twice.with(lifecycle_state: 'paused', updated_at: a_kind_of(Time))
+        2.times { expect(client.check_orphans[:orphans].size).to eq(1) }
+        %i[owner_deleted owner_disabled].each do |reason|
+          expect(Legion::Events).to have_received(:emit).with('worker.orphan_detected', hash_including(reason: reason)).once
+        end
+      end
+
+      it 'never pauses or announces a deletion on failed or denied lookups at either step' do
+        expect(active_worker).not_to receive(:update)
+        [400, 401, 403, 408, 429, 500, 502, 503, 504, nil].each do |status|
+          failure = double(status: status, success?: false, body: { 'accountEnabled' => false })
+          expect(conn).to receive(:get).with('applications/obj-456').ordered.and_return(failure)
+          expect(client.check_orphans[:orphans]).to be_empty
+          expect(conn).to receive(:get).with('applications/obj-456').ordered.and_return(application)
+          expect(conn).to receive(:get).with('users/fixture-owner').ordered.and_return(failure)
+          expect(client.check_orphans[:orphans]).to be_empty
+        end
+        expect(Legion::Events).not_to have_received(:emit)
+      end
+
+      it 'does not infer disabled status from missing or malformed directory data' do
+        expect(active_worker).not_to receive(:update)
+        allow(conn).to receive(:get).with('applications/obj-456').and_return(application)
+        [nil, [], {}, { 'accountEnabled' => 'false' }].each do |body|
+          allow(conn).to receive(:get).with('users/fixture-owner').and_return(double(status: 200, success?: true, body: body))
+          expect(client.check_orphans[:orphans]).to be_empty
+        end
+        expect(Legion::Events).not_to have_received(:emit)
       end
     end
 
@@ -618,8 +657,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
         conn = instance_double(Faraday::Connection)
         allow(Legion::Extensions::Agentic::Self::Identity::Helpers::GraphClient).to receive(:connection).and_return(conn)
         allow(conn).to receive(:get).with('applications/obj1').and_raise(Faraday::ConnectionFailed, 'timeout')
-        allow(conn).to receive(:get).with('applications/obj2').and_return(double(success?: true))
-        allow(conn).to receive(:get).with('users/b@x.com').and_return(double(success?: true, body: { 'accountEnabled' => true }))
+        allow(conn).to receive(:get).with('applications/obj2').and_return(double(status: 200, success?: true))
+        allow(conn).to receive(:get).with('users/b@x.com').and_return(double(status: 200, success?: true, body: { 'accountEnabled' => true }))
 
         result = client.check_orphans
         expect(result[:checked]).to eq(2)

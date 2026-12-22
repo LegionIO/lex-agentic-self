@@ -83,8 +83,9 @@ module Legion
               private_class_method :request_options
 
               def response_text(response:)
-                text = response&.message&.dig(:content)
-                text.strip if text.is_a?(String) && !text.strip.empty?
+                return unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+
+                response.message[:content].strip
               end
               private_class_method :response_text
 

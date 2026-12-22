@@ -22,6 +22,10 @@ module Legion
 
                 interval
               end
+
+              private
+
+              def maintenance_switch = :rotation_enabled
             end
           end
         end

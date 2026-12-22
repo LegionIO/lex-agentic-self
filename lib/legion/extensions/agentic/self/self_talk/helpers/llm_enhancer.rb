@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/llm'
+require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/version'
 
 module Legion
@@ -35,8 +36,9 @@ module Legion
 
                 prompt = build_generate_turn_prompt(voice_type: voice_type, topic: topic, prior_turns: prior_turns)
                 response = llm_chat(message: prompt, **request_options(operation: :generate_turn))
-                text = response&.message&.dig(:content)
-                parse_generate_turn_response(text.strip) if text.is_a?(String)
+                return unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+
+                parse_generate_turn_response(response.message[:content].strip)
               end
 
               def summarize_dialogue(topic:, turns:, **)
@@ -44,8 +46,9 @@ module Legion
 
                 prompt = build_summarize_dialogue_prompt(topic: topic, turns: turns)
                 response = llm_chat(message: prompt, **request_options(operation: :summarize_dialogue))
-                text = response&.message&.dig(:content)
-                parse_summarize_dialogue_response(text.strip) if text.is_a?(String)
+                return unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+
+                parse_summarize_dialogue_response(response.message[:content].strip)
               end
 
               def request_options(operation:)

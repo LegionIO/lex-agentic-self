@@ -33,9 +33,11 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 Reflection and SelfTalk use `Legion::LLM::Helper#llm_chat` once per assisted
 operation. Each request includes the system prompt and service identity and
 sets `tools: []`, `tool_choice: { mode: :none }` and `debate: false`.
-Reflection accepts a `prompt:` keyword. The helpers read `response.message[:content]`.
-The runners use local results when the service is stopped or the reply has
-no usable text. Readiness, routing and provider errors propagate to the caller.
+Reflection accepts a `prompt:` keyword. Both helpers read `response.message[:content]`
+only from a completed assistant response with no tool calls and an `end_turn`
+or `stop_sequence` stop. The runners keep local results when the service is
+stopped or a reply is missing, partial, filtered or unusable. Exceptions from
+readiness checks, routing and providers propagate to the caller.
 
 Dream reflection accepts screened text in `dream_results[:evidence]`. Counts
 and raw phase records stay local. With `enhance: false`, Self selects a concrete
@@ -298,16 +300,25 @@ A provider-supplied expiry takes precedence over `token_ttl`, which defaults to
 3,600 seconds when the provider omits the expiry. `token_refresh_buffer` defaults
 to 300 seconds. Set it to zero to refresh only after expiry.
 
-The same Self section accepts `orphan_check_interval` and
-`credential_refresh_interval` in positive whole seconds. The identity timers
-skip work while Data is disconnected. Enabling rotation still requires manual
-Graph administration.
+Both timers default to off. In `extensions.agentic.self.identity.entra`, set
+`rotation_enabled` to `true` to schedule credential refresh or
+`orphan_check_enabled` to `true` to schedule orphan checks. Each switch
+controls only its own timer. `credential_refresh_interval` and
+`orphan_check_interval` accept positive whole seconds. Each timer requires
+connected Data at startup and rechecks its permission and connection before
+each run. Direct calls to the maintenance runners remain available. Graph
+rotation still requires manual administration.
+
+An orphan check can pause a local worker when the application or owner
+lookup returns HTTP 404, or when a successful owner lookup explicitly
+reports a disabled account. Denied, throttled and transient failures leave
+the worker unchanged.
 
 ## Actors
 
 - `Self::DefaultModeNetwork::Actor::Idle` — interval actor, activates DMN during idle periods
-- `Self::Identity::Actor::CredentialRefresh` — checks credentials every six hours by default
-- `Self::Identity::Actor::OrphanCheck` — runs every 14400s (4hr), checks for orphaned workers
+- `Self::Identity::Actor::CredentialRefresh` — disabled by default, six-hour interval when enabled
+- `Self::Identity::Actor::OrphanCheck` — disabled by default, four-hour interval when enabled
 - `Self::NarrativeIdentity::Actor::NarrativeDecay` — interval actor, decays narrative identity strength
 - `Self::SelfTalk::Actor::VolumeDecay` — runs every 300s, decays inner voice volumes
 

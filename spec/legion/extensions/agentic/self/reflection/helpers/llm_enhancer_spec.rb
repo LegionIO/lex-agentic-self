@@ -3,8 +3,42 @@
 RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer do
   def reply(content:)
     Legion::LLM::Inference::Response.build(
-      request_id: 'request', conversation_id: 'reflection', message: { role: :assistant, content: content }
+      request_id: 'request', conversation_id: 'reflection', message: { role: :assistant, content: content }, stop: { reason: :end_turn }
     )
+  end
+
+  describe 'completed response validation' do
+    before { allow(Legion::LLM).to receive(:started?).and_return(true) }
+
+    it 'accepts a completed stop sequence and keeps multilingual text intact' do
+      answer = reply(content: '  ¿Qué cambió?  ').with(stop: { reason: :stop_sequence })
+      expect(Legion::LLM).to receive(:chat).once.and_return(answer)
+      expect(described_class.enhance(prompt: 'Reflect')).to eq('¿Qué cambió?')
+    end
+
+    it 'rejects plausible observations and dream reflections without a successful terminal reason' do
+      answer = reply(content: "PREDICTION: An observation.\nREFLECTION: An explanation.")
+      [:error, :max_tokens, :content_filter, :tool_use, :pause_turn, :unknown, nil].each do |reason|
+        allow(Legion::LLM).to receive(:chat).and_return(answer.with(stop: { reason: reason }))
+        expect(described_class.enhance(prompt: 'Reflect')).to be_nil
+        expect(described_class.enhance_reflection(monitors_data: [], health_scores: {})).to be_nil
+        expect(described_class.reflect_on_dream(dream_results: { evidence: { questions: ['What changed?'] } })).to be_nil
+      end
+    end
+
+    it 'rejects malformed, non-assistant and tool-bearing envelopes before parsing text' do
+      answer = reply(content: 'A plausible observation.')
+      tool = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'check', source: :client, status: :pending)
+      invalid = "\xFF".dup.force_encoding(Encoding::UTF_8)
+      [
+        double(message: answer.message, stop: answer.stop, tools: []), answer.with(stop: {}), answer.with(stop: nil),
+        answer.with(message: nil), answer.with(message: answer.message.merge(role: :user)), answer.with(tools: [tool]),
+        reply(content: invalid), reply(content: '  '), reply(content: ['A fragment.'])
+      ].each do |response|
+        allow(Legion::LLM).to receive(:chat).and_return(response)
+        expect(described_class.enhance(prompt: 'Reflect')).to be_nil
+      end
+    end
   end
 
   describe '.enhance' do

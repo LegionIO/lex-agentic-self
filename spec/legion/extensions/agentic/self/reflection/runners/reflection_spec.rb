@@ -115,7 +115,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
   describe '#reflect with LLM enhancement' do
     let(:llm_observation) { 'My prediction confidence is critically low at 10%, strongly correlated with declining memory health.' }
     let(:fake_response) do
-      double(message: { content: <<~TEXT })
+      text = <<~TEXT
         EMOTION: Emotional state appears stable this tick.
         PREDICTION: #{llm_observation}
         MEMORY: Memory health is nominal.
@@ -123,6 +123,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
         CURIOSITY: Curiosity levels normal.
         IDENTITY: Identity entropy within bounds.
       TEXT
+      Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'reflection', stop: { reason: :end_turn },
+                                             message: { role: :assistant, content: text })
     end
 
     before do
@@ -148,6 +150,14 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
       prediction_reflection = result[:new_reflections].find { |r| r[:category] == :prediction_calibration }
       expect(prediction_reflection).not_to be_nil
       expect(prediction_reflection[:recommendation]).to eq(:increase_curiosity)
+    end
+
+    it 'leaves the measured observation intact after an error with usable-looking text' do
+      expect(Legion::LLM).to receive(:chat).once.and_return(fake_response.with(stop: { reason: :error }))
+      client.reflect(tick_results: { prediction_engine: { confidence: 0.1 } })
+      record = client.recent_reflections[:reflections].find { |row| row[:category] == :prediction_calibration }
+      expect(record[:observation]).not_to include(llm_observation)
+      expect(record[:recommendation]).to eq(:increase_curiosity)
     end
 
     it 'falls back to mechanical observations when LLM returns nil' do
@@ -187,7 +197,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
 
     it 'uses a single completed inference response for dream reflection' do
       allow(Legion::LLM).to receive(:started?).and_return(true)
-      completed = Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dream',
+      completed = Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dream', stop: { reason: :end_turn },
                                                          message: { role: :assistant, content: 'REFLECTION: I found the missing check.' })
       expect(Legion::LLM).to receive(:chat).once.with(hash_including(
                                                         message: a_string_including('missing check'), system: a_string_including('reflection'),
@@ -199,9 +209,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
 
     context 'with LLM available' do
       let(:fake_response) do
-        double(message: { content: <<~TEXT })
+        text = <<~TEXT
           REFLECTION: The dream cycle consolidated 3 traces and resolved a contradiction in the identity domain. I notice a strengthening of procedural memory pathways.
         TEXT
+        Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dream', stop: { reason: :stop_sequence },
+                                               message: { role: :assistant, content: text })
       end
 
       before do
@@ -213,6 +225,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
         allow(Legion::LLM).to receive(:chat).and_raise(Legion::LLM::Errors::InvalidRequest, 'invalid evidence')
         expect { client.reflect_on_dream(dream_results: { evidence: { questions: ['What changed?'] } }) }
           .to raise_error(Legion::LLM::Errors::InvalidRequest, 'invalid evidence')
+      end
+
+      it 'keeps the local question when the provider truncates a dream reflection' do
+        expect(Legion::LLM).to receive(:chat).once.and_return(fake_response.with(stop: { reason: :max_tokens }))
+        result = client.reflect_on_dream(dream_results: { evidence: { questions: ['What changed?'] } })
+        expect(result).to eq(source: :mechanical, reflection: 'What changed?')
       end
 
       it 'keeps a scoped local reflection grounded without spending the narration request' do

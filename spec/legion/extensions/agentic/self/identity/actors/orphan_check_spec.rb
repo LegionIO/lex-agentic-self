@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/self/identity/actors/orphan_check'
+require 'legion/extensions/agentic/self/identity/actors/credential_refresh'
 
 RSpec.describe Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck do
   subject(:actor) { described_class.new }
+
+  let(:disabled_values) { [nil, false, 'true', 1] }
 
   describe 'the default interval' do
     it 'is 14400 seconds (4 hours)' do
@@ -63,26 +66,52 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck d
     end
   end
 
-  [Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck,
-   Legion::Extensions::Agentic::Self::Identity::Actor::CredentialRefresh].each do |actor_type|
+  {
+    Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck       => :orphan_check_enabled,
+    Legion::Extensions::Agentic::Self::Identity::Actor::CredentialRefresh => :rotation_enabled
+  }.each do |actor_type, setting|
     describe "#{actor_type}#enabled?" do
       let(:timer) { actor_type.new }
+      let(:permission) { { agentic: { self: { identity: { entra: { setting => true } } } } } }
 
-      it 'disables the timer until Data is connected' do
-        Legion::Settings.with_overlay(data: { connected: nil }) { expect(timer.enabled?).to be(false) }
-        Legion::Settings.with_overlay(data: { connected: false }) { expect(timer.enabled?).to be(false) }
-        Legion::Settings.with_overlay(data: { connected: true }) { expect(timer.enabled?).to be(true) }
+      it 'defaults off without probing Data, even with a legacy switch' do
+        expect(Legion::Extensions::Agentic::Self.default_settings.dig(:identity, :entra, setting)).to be(false)
+        expect(timer).not_to receive(:data_connected?)
+        Legion::Settings.with_overlay(data: { connected: true }, identity: { entra: { setting => true } }) do
+          expect(timer.enabled?).to be(false)
+        end
+      end
+
+      it 'requires the exact operation switch and a live Data connection' do
+        other = setting == :orphan_check_enabled ? :rotation_enabled : :orphan_check_enabled
+        disabled_values.each do |value|
+          policy = { agentic: { self: { identity: { entra: { setting => value, other => true } } } } }
+          Legion::Settings.with_overlay(data: { connected: true }, extensions: policy) { expect(timer.enabled?).to be(false) }
+        end
+        Legion::Settings.with_overlay(extensions: permission) do
+          Legion::Settings.with_overlay(data: { connected: nil }) { expect(timer.enabled?).to be(false) }
+          Legion::Settings.with_overlay(data: { connected: false }) { expect(timer.enabled?).to be(false) }
+          Legion::Settings.with_overlay(data: { connected: true }) { expect(timer.enabled?).to be(true) }
+        end
+      end
+
+      it 'rechecks permission on a previously admitted callback before dispatch' do
+        Legion::Settings.with_overlay(data: { connected: true }) do
+          Legion::Settings.with_overlay(extensions: permission) { expect(timer.enabled?).to be(true) }
+          expect(timer).not_to receive(:runner_class)
+          expect(timer.manual).to eq(skipped: true, reason: :maintenance_disabled)
+        end
       end
 
       it 'reports operational failures and skips work' do
         allow(timer).to receive(:data_connected?).and_raise(IOError)
         expect(timer).to receive(:handle_exception).with(an_instance_of(IOError), level: :warn, operation: :identity_actor_enabled)
-        expect(timer.enabled?).to be(false)
+        Legion::Settings.with_overlay(extensions: permission) { expect(timer.enabled?).to be(false) }
       end
 
       it 'propagates wiring errors' do
         allow(timer).to receive(:data_connected?).and_raise(NoMethodError)
-        expect { timer.enabled? }.to raise_error(NoMethodError)
+        Legion::Settings.with_overlay(extensions: permission) { expect { timer.enabled? }.to raise_error(NoMethodError) }
       end
 
       it 'selects a callable local maintenance operation that skips work while disconnected' do

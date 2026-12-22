@@ -10,12 +10,24 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
   def reply(content:)
     Legion::LLM::Inference::Response.build(
-      request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: content }
+      request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: content }, stop: { reason: :end_turn }
     )
   end
 
   before do
     allow(Legion::LLM).to receive(:started?).and_return(true)
+  end
+
+  it 'rejects a fully formatted but incomplete turn or recommendation' do
+    answer = reply(content: "POSITION: support\nCONTENT: Proceed.\nRECOMMENDATION: support\nSUMMARY: Proceed.")
+    tool = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'check', source: :client, status: :pending)
+    rejected = [:error, :max_tokens, :content_filter, :tool_use, :pause_turn, nil].map { |reason| answer.with(stop: { reason: reason }) }
+    rejected << answer.with(tools: [tool]) << answer.with(message: answer.message.merge(role: :tool))
+    rejected.each do |response|
+      allow(Legion::LLM).to receive(:chat).and_return(response)
+      expect(described_class.generate_turn(voice_type: :analyst, topic: 'Release', prior_turns: [])).to be_nil
+      expect(described_class.summarize_dialogue(topic: 'Release', turns: turns)).to be_nil
+    end
   end
 
   describe '.available?' do
@@ -57,7 +69,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
     end
 
     it 'accepts a support position on the first turn' do
-      allow(Legion::LLM).to receive(:chat).and_return(reply(content: "POSITION: support\nCONTENT: Proceed."))
+      answer = reply(content: "POSITION: support\nCONTENT: Proceed.").with(stop: { reason: :stop_sequence })
+      allow(Legion::LLM).to receive(:chat).and_return(answer)
       result = described_class.generate_turn(voice_type: :encourager, topic: 'Release', prior_turns: [])
       expect(result).to eq(position: :support, content: 'Proceed.')
     end

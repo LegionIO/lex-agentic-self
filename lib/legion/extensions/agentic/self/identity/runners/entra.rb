@@ -377,20 +377,22 @@ module Legion
               end
 
               def check_worker_orphan_status(conn, worker)
-                # Check if the Entra app registration still exists
+                # A denied, throttled or failed lookup cannot establish deletion.
                 if worker.entra_object_id
+                  return unless worker.entra_object_id.is_a?(String) && !worker.entra_object_id.strip.empty?
+
                   app_resp = conn.get("applications/#{worker.entra_object_id}")
-                  return :entra_app_deleted unless app_resp.success?
+                  return :entra_app_deleted if app_resp&.status == 404
+                  return unless app_resp&.success?
                 end
 
-                # Check if the owner account is still active
-                if worker.owner_msid
-                  user_resp = conn.get("users/#{worker.owner_msid}")
-                  return :owner_deleted unless user_resp.success?
-                  return :owner_disabled if user_resp.body['accountEnabled'] == false
-                end
+                return unless worker.owner_msid.is_a?(String) && !worker.owner_msid.strip.empty?
 
-                nil
+                user_resp = conn.get("users/#{worker.owner_msid}")
+                return :owner_deleted if user_resp&.status == 404
+                return unless user_resp&.success? && user_resp.body.is_a?(Hash)
+
+                :owner_disabled if user_resp.body['accountEnabled'] == false
               end
 
               def auto_pause_orphan(worker, reason:)

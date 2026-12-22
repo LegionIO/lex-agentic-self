@@ -53,7 +53,7 @@ module Legion
             },
             identity:         {
               entra: {
-                token_scope: 'https://graph.microsoft.com/.default', rotation_enabled: false,
+                token_scope: 'https://graph.microsoft.com/.default', rotation_enabled: false, orphan_check_enabled: false,
                 rotation_buffer_days: 30, standalone_role: 'governance-observer',
                 orphan_check_interval: 14_400, credential_refresh_interval: 21_600, token_refresh_buffer: 300, token_ttl: 3600
               },
