@@ -41,9 +41,8 @@ module Legion
                 return unless available?
 
                 prompt = build_generate_turn_prompt(voice_type: voice_type, topic: topic, prior_turns: prior_turns)
-                log.debug do
-                  "action=generate_turn status=dispatch prior_turns=#{prior_turns.size} prompt_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize}"
-                end
+                log.unknown 'action=gaia_llm_call source=lex-agentic-self operation=generate_turn api=chat ' \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} prior_turns=#{prior_turns.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, **request_options(operation: :generate_turn))
                 elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
@@ -65,9 +64,8 @@ module Legion
                 return unless available?
 
                 prompt = build_summarize_dialogue_prompt(topic: topic, turns: turns)
-                log.debug do
-                  "action=summarize_dialogue status=dispatch turns=#{turns.size} prompt_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize}"
-                end
+                log.unknown 'action=gaia_llm_call source=lex-agentic-self operation=summarize_dialogue api=chat ' \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} turns=#{turns.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, **request_options(operation: :summarize_dialogue))
                 elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started

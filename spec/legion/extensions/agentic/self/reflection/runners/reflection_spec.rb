@@ -234,6 +234,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
       end
 
       it 'keeps a scoped local reflection grounded without spending the narration request' do
+        expect(Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.log).not_to receive(:unknown)
         expect(Legion::LLM).not_to receive(:chat)
         evidence = { questions: ['Can we roll back?'], next_checks: ['Try the old reader.'] }
         result = client.reflect_on_dream(dream_results: { evidence: evidence }, enhance: false)

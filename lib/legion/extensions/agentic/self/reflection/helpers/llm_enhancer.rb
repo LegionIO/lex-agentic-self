@@ -53,7 +53,11 @@ module Legion
               def enhance(prompt:, phase: 'reflection', **)
                 return unless available?
 
-                log.debug { "action=enhance status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize}" }
+                unless prompt.nil?
+                  input_bytes = prompt.is_a?(String) ? prompt.bytesize : :unknown
+                  log.unknown "action=gaia_llm_call source=lex-agentic-self operation=enhance api=chat input_bytes=#{input_bytes} " \
+                              "system_bytes=#{SYSTEM_PROMPT.bytesize}"
+                end
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, system: SYSTEM_PROMPT, **request_options(phase: phase))
                 response_text(response: response, started: started, action: :enhance)
@@ -66,10 +70,9 @@ module Legion
                 return unless available?
 
                 prompt = build_enhance_reflection_prompt(monitors_data: monitors_data, health_scores: health_scores)
-                log.debug do
-                  "action=enhance_reflection status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} " \
-                    "monitors=#{Array(monitors_data).size} health_scores=#{health_scores.size}"
-                end
+                log.unknown 'action=gaia_llm_call source=lex-agentic-self operation=enhance_reflection api=chat ' \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} " \
+                            "monitors=#{Array(monitors_data).size} health_scores=#{health_scores.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, system: SYSTEM_PROMPT, **request_options(phase: 'reflection'))
                 text = response_text(response: response, started: started, action: :enhance_reflection)
@@ -89,7 +92,8 @@ module Legion
                 end
 
                 prompt = json_dump(evidence)
-                log.debug { "action=dream_reflection status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{DREAM_PROMPT.bytesize}" }
+                log.unknown 'action=gaia_llm_call source=lex-agentic-self operation=reflect_on_dream api=chat ' \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{DREAM_PROMPT.bytesize} admitted=#{evidence.values.sum(&:size)}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, system: DREAM_PROMPT, **request_options(phase: 'dream_reflection'))
                 text = response_text(response: response, started: started, action: :dream_reflection)

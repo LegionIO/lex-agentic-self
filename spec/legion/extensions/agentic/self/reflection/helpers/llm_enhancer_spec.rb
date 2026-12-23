@@ -16,10 +16,13 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       data = { questions: ['What changed?', nil], observations: ['説明'] }
       prompt = Legion::JSON.dump({ questions: ['What changed?'], observations: ['説明'] })
       text = 'REFLECTION: A changed observation'
-      expect(Legion::LLM).to receive(:chat).with(hash_including(message: prompt)).and_return(reply(content: text))
+      marker = "action=gaia_llm_call source=lex-agentic-self operation=reflect_on_dream api=chat input_bytes=#{prompt.bytesize} " \
+               "system_bytes=#{described_class::DREAM_PROMPT.bytesize} admitted=2"
+      expect(described_class.log).to receive(:unknown).with(marker).once.ordered
+      expect(Legion::LLM).to receive(:chat).with(hash_including(message: prompt)).once.ordered.and_return(reply(content: text))
       expect(described_class.reflect_on_dream(dream_results: { evidence: data })).to eq(reflection: 'A changed observation')
       expect(details).to include(a_string_including('action=dream_evidence', 'questions', 'observations', 'inputs=3 admitted=2'))
-      expect(details).to include(a_string_including("action=dream_reflection status=dispatch prompt_bytes=#{prompt.bytesize} "))
+      expect(details.join).not_to include('action=gaia_llm_call')
       expect(details).to include(a_string_matching(/status=completed response_bytes=#{text.bytesize} elapsed_ms=\d+/))
       expect(details.join).not_to include(data[:questions].first)
     end
@@ -66,6 +69,23 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
   end
 
   describe '.enhance' do
+    it 'counts a failed chat once before the provider raises and measures bytes without logging the message' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      prompt = 'Réfléchir à ceci'
+      marker = "action=gaia_llm_call source=lex-agentic-self operation=enhance api=chat input_bytes=#{prompt.bytesize} " \
+               "system_bytes=#{described_class::SYSTEM_PROMPT.bytesize}"
+      expect(described_class.log).to receive(:unknown).with(marker).once.ordered
+      expect(Legion::LLM).to receive(:chat).with(hash_including(message: prompt)).once.ordered.and_raise(IOError, 'provider failed')
+      expect { described_class.enhance(prompt: prompt) }.to raise_error(IOError, 'provider failed')
+    end
+
+    it 'keeps a missing message with the native helper without logging a provider attempt' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect(described_class.log).not_to receive(:unknown)
+      expect(Legion::LLM).not_to receive(:chat)
+      expect { described_class.enhance(prompt: nil) }.to raise_error(ArgumentError)
+    end
+
     it 'uses the normal one-shot chat request and reads the completed message' do
       allow(Legion::LLM).to receive(:started?).and_return(true)
       response = reply(content: 'reflected')
@@ -82,8 +102,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
 
     it 'returns nil when not available' do
       allow(Legion::LLM).to receive(:started?).and_return(false)
+      expect(described_class.log).not_to receive(:unknown)
       expect(Legion::LLM).not_to receive(:chat)
       expect(described_class.enhance(prompt: 'hello')).to be_nil
+      expect(described_class.enhance_reflection(monitors_data: [], health_scores: {})).to be_nil
+      expect(described_class.reflect_on_dream(dream_results: { evidence: { observations: ['A valid observation.'] } })).to be_nil
     end
 
     it 'propagates invalid requests without trying another call' do
@@ -178,6 +201,17 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       expect(result[:observations]).not_to be_empty
     end
 
+    it 'reports one post-tick chat with the actual message size and monitor counts before dispatch' do
+      markers = []
+      expect(described_class.log).to(receive(:unknown).once.ordered { |line| markers << line })
+      expect(Legion::LLM).to receive(:chat).once.ordered do |message:, system:, **|
+        expect(markers).to eq(["action=gaia_llm_call source=lex-agentic-self operation=enhance_reflection api=chat input_bytes=#{message.bytesize} " \
+                               "system_bytes=#{system.bytesize} monitors=2 health_scores=7"])
+        fake_response
+      end
+      expect(described_class.enhance_reflection(monitors_data: monitors_data, health_scores: health_scores)).to have_key(:observations)
+    end
+
     it 'parses per-category observation text' do
       result = described_class.enhance_reflection(
         monitors_data: monitors_data,
@@ -240,6 +274,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
     end
 
     it 'does not reflect on numbers, raw traces or arbitrary keys' do
+      expect(described_class.log).not_to receive(:unknown)
       expect(Legion::LLM).not_to receive(:chat)
       data = dream_results.merge(evidence: { errors: ['internal'], questions: [3, '0.12'] })
       expect(described_class.reflect_on_dream(dream_results: data)).to be_nil

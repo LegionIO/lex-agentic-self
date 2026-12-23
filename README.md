@@ -204,7 +204,12 @@ reasons. Info records distinguish a chosen initiative from a submitted or
 completed job. Self proposes the work and the host owns its execution.
 
 Reflection logs show the counts by category that passed the evidence checks.
-Model dispatch records report prompt and system sizes in bytes. A completed
+Immediately before a chat, Reflection and SelfTalk emit one `unknown` event
+with `action=gaia_llm_call`, `source=lex-agentic-self`, the operation name and
+`api=chat`. The `input_bytes` field measures the message and `system_bytes`
+measures the system prompt separately. Counts describe the admitted evidence,
+monitors or dialogue turns. Local decisions and skipped requests emit no call
+event. A failed request still counts as one attempted call. A completed
 reply records the stripped response size and elapsed milliseconds. A warning
 indicates an incomplete reply or a failed call. A mechanical reflection may
 still supply a check without a model call. Maintenance logs distinguish actor

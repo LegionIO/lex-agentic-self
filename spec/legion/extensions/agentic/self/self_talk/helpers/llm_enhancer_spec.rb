@@ -20,11 +20,17 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
   it 'reports dialogue size and the rejected parse without presenting a malformed summary as a completed decision' do
     events = []
+    markers = []
     allow(described_class.log).to receive(:debug) { |&block| events << block.call }
-    allow(Legion::LLM).to receive(:chat).and_return(reply(content: 'missing fields'))
+    expect(described_class.log).to(receive(:unknown).once.ordered { |line| markers << line })
+    expect(Legion::LLM).to receive(:chat).once.ordered do |message:, system:, **|
+      expect(markers).to eq(["action=gaia_llm_call source=lex-agentic-self operation=summarize_dialogue api=chat input_bytes=#{message.bytesize} " \
+                             "system_bytes=#{system.bytesize} turns=2"])
+      reply(content: 'missing fields')
+    end
     expect(described_class.summarize_dialogue(topic: 'Approach', turns: turns)).to be_nil
-    expect(events).to include(a_string_including('action=summarize_dialogue status=dispatch turns=2', 'prompt_bytes='),
-                              a_string_including('action=summarize_dialogue accepted=false', 'elapsed_ms='))
+    expect(events).to include(a_string_including('action=summarize_dialogue accepted=false', 'elapsed_ms='))
+    expect(events.join).not_to include('action=gaia_llm_call')
   end
 
   it 'rejects a fully formatted but incomplete turn or recommendation' do
@@ -48,6 +54,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
 
     it 'skips both requests while the service is offline' do
       allow(Legion::LLM).to receive(:started?).and_return(false)
+      expect(described_class.log).not_to receive(:unknown)
       expect(Legion::LLM).not_to receive(:chat)
       expect(described_class.available?).to be(false)
       expect(described_class.generate_turn(voice_type: :critic, topic: 'Release', prior_turns: [])).to be_nil
@@ -61,6 +68,17 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
   end
 
   describe '.generate_turn' do
+    it 'marks one actual voice request with its message size and turn count before calling chat' do
+      markers = []
+      expect(described_class.log).to(receive(:unknown).once.ordered { |line| markers << line })
+      expect(Legion::LLM).to receive(:chat).once.ordered do |message:, system:, **|
+        expect(markers).to eq(["action=gaia_llm_call source=lex-agentic-self operation=generate_turn api=chat input_bytes=#{message.bytesize} " \
+                               "system_bytes=#{system.bytesize} prior_turns=2"])
+        reply(content: "POSITION: support\nCONTENT: Proceed.")
+      end
+      expect(described_class.generate_turn(voice_type: :critic, topic: '選択', prior_turns: turns)).to eq(position: :support, content: 'Proceed.')
+    end
+
     it 'reads the completed assistant message from one attributed request' do
       response = reply(content: "POSITION: oppose\nCONTENT: The risks outweigh the benefits here.")
       client = "lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}"
