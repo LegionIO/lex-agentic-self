@@ -69,7 +69,9 @@ module Legion
                   tags:              ['partner', 'milestone', milestone.type.to_s]
                 )
               rescue StandardError => e
-                log.error "[relationship_arc] narrative stamp failed: #{e.message}"
+                error = RuntimeError.new('Narrative episode recording failed')
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :stamp_narrative_episode, source_class: e.class.name)
               end
 
               def resolve_narrative_identity
@@ -77,7 +79,9 @@ module Legion
 
                 @narrative_client ||= Legion::Extensions::Agentic::Self::NarrativeIdentity::Client.new
               rescue StandardError => e
-                log.error "[relationship_arc] resolve_narrative_identity failed: #{e.message}"
+                error = RuntimeError.new('Narrative client initialization failed')
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :resolve_narrative_identity, source_class: e.class.name)
                 nil
               end
             end

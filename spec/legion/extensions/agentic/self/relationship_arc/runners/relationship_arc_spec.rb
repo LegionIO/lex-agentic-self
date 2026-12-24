@@ -36,6 +36,29 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Runners::Rela
       expect(narrator).to have_received(:record_episode)
         .with(hash_including(episode_type: :relationship, significance: 0.8))
     end
+
+    %i[stamp_narrative_episode resolve_narrative_identity].each do |operation|
+      it "reports a private #{operation} failure while retaining the milestone" do
+        failure = IOError.new('sensitive fixture')
+        failure.set_backtrace(['sensitive fixture'])
+        if operation == :resolve_narrative_identity
+          allow(Legion::Extensions::Agentic::Self::NarrativeIdentity::Client).to receive(:new).and_raise(failure)
+        else
+          narrator = instance_double(Legion::Extensions::Agentic::Self::NarrativeIdentity::Client)
+          allow(host).to receive(:resolve_narrative_identity).and_return(narrator)
+          allow(narrator).to receive(:record_episode).and_raise(failure)
+        end
+
+        expect(host).to receive(:handle_exception).with(an_instance_of(RuntimeError), level: :error, operation: operation, source_class: 'IOError') do |error|
+          expect(error.cause).to be_nil
+          expect(error.message).not_to include('sensitive fixture')
+          expect(error.backtrace).to contain_exactly(include('relationship_arc.rb', operation.to_s))
+        end
+        result = host.record_milestone(agent_id: 'example', type: :first_interaction, description: 'example', significance: 0.8)
+        expect(result).to include(success: true)
+        expect(host.arc_stats(agent_id: 'example')[:milestone_count]).to eq(1)
+      end
+    end
   end
 
   describe '#update_arc' do

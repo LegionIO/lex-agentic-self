@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.23] - 2026-12-24
+
+### Fixed
+- Report architecture, identity storage and narrative failures through the native exception handler. Keep provider and narrative error details out of structured events while preserving existing return values.
+
 ## [0.1.22] - 2026-12-22
 
 ### Added

@@ -15,6 +15,8 @@ module Legion
             #
             # Legion uses legion-crypt for Vault access. If Vault is not connected,
             # methods return nil/false gracefully.
+            # Report only the rescue location because provider messages, causes
+            # and backtraces can carry private request data.
             module VaultSecrets
               extend Legion::Logging::Helper
 
@@ -37,7 +39,9 @@ module Legion
                 log.info "[identity:vault] stored Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
-                log.error "[identity:vault] failed to store credentials for worker=#{worker_id}: #{e.message}"
+                error = RuntimeError.new('Identity secret storage failed')
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :store_client_secret, source_class: e.class.name)
                 false
               end
 
@@ -52,7 +56,9 @@ module Legion
                 log.debug { "action=read_client_secret found=#{!entry.nil?}" }
                 entry
               rescue StandardError => e
-                log.error "[identity:vault] failed to read credentials for worker=#{worker_id}: #{e.message}"
+                error = RuntimeError.new('Identity secret read failed')
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :read_client_secret, source_class: e.class.name)
                 nil
               end
 
@@ -66,7 +72,9 @@ module Legion
                 log.info "[identity:vault] deleted Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
-                log.error "[identity:vault] failed to delete credentials for worker=#{worker_id}: #{e.message}"
+                error = RuntimeError.new('Identity secret deletion failed')
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :delete_client_secret, source_class: e.class.name)
                 false
               end
 
@@ -75,7 +83,9 @@ module Legion
                   defined?(Legion::Settings) &&
                   Legion::Settings[:crypt][:vault][:connected] == true
               rescue StandardError => e
-                log.error "[identity:vault] vault_available? check failed: #{e.message}"
+                error = RuntimeError.new('Identity provider availability check failed')
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :vault_available?, source_class: e.class.name)
                 false
               end
             end

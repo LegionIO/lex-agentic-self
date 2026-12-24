@@ -17,7 +17,7 @@ module Legion
                 subsystem = engine.register_subsystem(name: name, subsystem_type: subsystem_type, health: health)
                 { status: :registered, subsystem: subsystem.to_h }
               rescue ArgumentError => e
-                log.warn "[cognitive_architecture] register_subsystem failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :register_architecture_subsystem)
                 { status: :error, message: e.message }
               end
 
@@ -32,7 +32,7 @@ module Legion
                 )
                 { status: :created, connection: conn.to_h }
               rescue ArgumentError => e
-                log.warn "[cognitive_architecture] create_connection failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :create_architecture_connection)
                 { status: :error, message: e.message }
               end
 
@@ -41,7 +41,7 @@ module Legion
                 result = engine.activate_subsystem(name: name)
                 { status: :activated, name: result[:name], health: result[:health], subsystem_status: result[:status] }
               rescue ArgumentError => e
-                log.warn "[cognitive_architecture] activate_subsystem failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :activate_architecture_subsystem)
                 { status: :error, message: e.message }
               end
 
@@ -50,7 +50,7 @@ module Legion
                 result = engine.degrade_subsystem(name: name)
                 { status: :degraded, name: result[:name], health: result[:health], subsystem_status: result[:status] }
               rescue ArgumentError => e
-                log.warn "[cognitive_architecture] degrade_subsystem failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :degrade_architecture_subsystem)
                 { status: :error, message: e.message }
               end
 
