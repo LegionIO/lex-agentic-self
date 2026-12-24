@@ -3,6 +3,7 @@
 ## [0.1.22] - 2026-12-22
 
 ### Added
+- Read the idle, narrative decay and voice decay intervals from `extensions.agentic.self`. Require positive whole seconds and retain the existing defaults. The Identity permissions remain independent.
 - Emit one native `unknown` event with `action=gaia_llm_call` before each Reflection and SelfTalk chat. Include message and system byte counts without prompt content. Skipped calls emit no call event.
 - Report eligible initiative candidates, feedback and check counts, selected reasons and abstentions. Log scoped tick measurements, entropy deferrals, and accepted dream categories.
 - Trace direct runners and actor decisions through the native logger. Report reflection and dialogue model sizes, elapsed times and rejected responses. Record identity maintenance admission, skipped work and totals.

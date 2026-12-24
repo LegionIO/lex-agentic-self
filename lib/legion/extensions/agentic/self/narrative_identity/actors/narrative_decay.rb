@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
+require 'legion/extensions/agentic/self/settings'
 
 module Legion
   module Extensions
@@ -19,7 +20,11 @@ module Legion
               end
 
               def time
-                600
+                policy = Legion::Extensions::Agentic::Self.settings[:narrative_identity]
+                interval = policy[:decay_interval] if policy.is_a?(Hash)
+                raise ArgumentError, 'narrative_identity.decay_interval must be a positive integer' unless interval.is_a?(Integer) && interval.positive?
+
+                interval
               end
 
               def run_now?

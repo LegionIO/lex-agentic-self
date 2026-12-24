@@ -335,11 +335,17 @@ the worker unchanged.
 
 ## Actors
 
-- `Self::DefaultModeNetwork::Actor::Idle` — interval actor, activates DMN during idle periods
-- `Self::Identity::Actor::CredentialRefresh` — disabled by default, six-hour interval when enabled
-- `Self::Identity::Actor::OrphanCheck` — disabled by default, four-hour interval when enabled
-- `Self::NarrativeIdentity::Actor::NarrativeDecay` — interval actor, decays narrative identity strength
-- `Self::SelfTalk::Actor::VolumeDecay` — runs every 300s, decays inner voice volumes
+Configure positive whole seconds under `extensions.agentic.self`. Each actor
+reads its interval when the host schedules it. Changing an interval does
+not enable an Identity operation.
+
+| Actor | Setting | Default seconds |
+|---|---|---:|
+| `DefaultModeNetwork::Actor::Idle` | `default_mode_network.idle_interval` | 30 |
+| `NarrativeIdentity::Actor::NarrativeDecay` | `narrative_identity.decay_interval` | 600 |
+| `SelfTalk::Actor::VolumeDecay` | `self_talk.volume_decay_interval` | 300 |
+| `Identity::Actor::CredentialRefresh` | `identity.entra.credential_refresh_interval` | 21,600 (disabled) |
+| `Identity::Actor::OrphanCheck` | `identity.entra.orphan_check_interval` | 14,400 (disabled) |
 
 ## Dependencies
 
