@@ -39,7 +39,7 @@ module Legion
                 log.info "[identity:vault] stored Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
-                error = RuntimeError.new('Identity secret storage failed')
+                error = RuntimeError.new("Identity secret storage failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :store_client_secret, source_class: e.class.name)
                 false
@@ -56,7 +56,7 @@ module Legion
                 log.debug { "action=read_client_secret found=#{!entry.nil?}" }
                 entry
               rescue StandardError => e
-                error = RuntimeError.new('Identity secret read failed')
+                error = RuntimeError.new("Identity secret read failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :read_client_secret, source_class: e.class.name)
                 nil
@@ -72,7 +72,7 @@ module Legion
                 log.info "[identity:vault] deleted Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
-                error = RuntimeError.new('Identity secret deletion failed')
+                error = RuntimeError.new("Identity secret deletion failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :delete_client_secret, source_class: e.class.name)
                 false
@@ -83,7 +83,7 @@ module Legion
                   defined?(Legion::Settings) &&
                   Legion::Settings[:crypt][:vault][:connected] == true
               rescue StandardError => e
-                error = RuntimeError.new('Identity provider availability check failed')
+                error = RuntimeError.new("Identity provider availability check failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :vault_available?, source_class: e.class.name)
                 false

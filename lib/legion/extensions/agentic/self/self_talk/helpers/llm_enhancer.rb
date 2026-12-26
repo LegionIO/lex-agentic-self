@@ -56,7 +56,7 @@ module Legion
                 log.debug { "action=generate_turn accepted=#{!result.nil?} response_bytes=#{text.bytesize} elapsed_ms=#{elapsed}" }
                 result
               rescue StandardError => e
-                log.warn { "action=generate_turn status=failed error_class=#{e.class}" }
+                handle_exception(e, level: :warn, handled: false, operation: :generate_turn)
                 raise
               end
 
@@ -79,7 +79,7 @@ module Legion
                 log.debug { "action=summarize_dialogue accepted=#{!result.nil?} response_bytes=#{text.bytesize} elapsed_ms=#{elapsed}" }
                 result
               rescue StandardError => e
-                log.warn { "action=summarize_dialogue status=failed error_class=#{e.class}" }
+                handle_exception(e, level: :warn, handled: false, operation: :summarize_dialogue)
                 raise
               end
 

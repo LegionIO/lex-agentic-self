@@ -29,13 +29,18 @@ module Legion
 
               # Every checks enabled? on admission. Recheck before dispatch in
               # case the operator disabled a timer that is already running.
-              def manual
+              def initialize(**)
+                super
+                cancel if !enabled? && respond_to?(:cancel)
+              end
+
+              def manual(**)
                 unless enabled?
                   log.debug { "action=maintenance status=skipped switch=#{maintenance_switch} reason=maintenance_disabled" }
                   return { skipped: true, reason: :maintenance_disabled }
                 end
 
-                super
+                super()
               end
 
               def use_runner? = false

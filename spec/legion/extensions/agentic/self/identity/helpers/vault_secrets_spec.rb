@@ -10,8 +10,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecret
       failure = IOError.new('sensitive fixture')
       failure.set_backtrace(['sensitive fixture'])
       if operation == :vault_available?
-        allow(Legion::Settings).to receive(:[]).and_call_original
-        allow(Legion::Settings).to receive(:[]).with(:crypt).and_raise(failure)
+        faulty_vault = Object.new
+        faulty_vault.define_singleton_method(:[]) { |_key| raise failure }
+        settings_overlay = { crypt: { vault: faulty_vault } }
       else
         allow(described_class).to receive(:vault_available?).and_raise(failure)
       end
@@ -20,11 +21,18 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecret
                                                                                             source_class: 'IOError') do |error|
         expect(error.cause).to be_nil
         expect(error.message).not_to include('sensitive fixture')
+        expect(error.message).to include('IOError')
         expect(error.backtrace).to contain_exactly(include('vault_secrets.rb', operation.to_s))
       end
       args = operation == :vault_available? ? {} : { worker_id: 'example' }
       args[:client_secret] = Object.new if operation == :store_client_secret
-      expect(described_class.public_send(operation, **args)).to be(fallback)
+      if settings_overlay
+        Legion::Settings.with_overlay(settings_overlay) do
+          expect(described_class.public_send(operation, **args)).to be(fallback)
+        end
+      else
+        expect(described_class.public_send(operation, **args)).to be(fallback)
+      end
     end
   end
 end

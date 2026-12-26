@@ -618,7 +618,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
         end
       end
 
-      it 'never pauses or announces a deletion on failed or denied lookups at either step' do
+      it 'reports inconclusive denied or failed lookups without pausing or announcing deletion' do
+        warnings = []
+        allow(client.log).to receive(:warn) { |&block| warnings << block.call }
         expect(active_worker).not_to receive(:update)
         [400, 401, 403, 408, 429, 500, 502, 503, 504, nil].each do |status|
           failure = double(status: status, success?: false, body: { 'accountEnabled' => false })
@@ -629,6 +631,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
           expect(client.check_orphans[:orphans]).to be_empty
         end
         expect(Legion::Events).not_to have_received(:emit)
+        expect(warnings).to include(a_string_including('stage=application', 'status=403', 'result=inconclusive'),
+                                    a_string_including('stage=owner', 'status=429', 'result=inconclusive'))
       end
 
       it 'does not infer disabled status from missing or malformed directory data' do

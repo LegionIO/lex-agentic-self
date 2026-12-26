@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.24] - 2026-12-26
+
+### Fixed
+- Load complete logging defaults for standalone Self components, sanitize narrative and identity exception events, accept maintenance callback keyword context, and cancel disabled identity timers defensively.
+- Report inconclusive Graph lookups without treating them as worker deletion, and route LLM operation failures through native exception handling before re-raising.
+
 ## [0.1.23] - 2026-12-24
 
 ### Fixed

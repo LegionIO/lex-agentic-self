@@ -69,7 +69,7 @@ module Legion
                   tags:              ['partner', 'milestone', milestone.type.to_s]
                 )
               rescue StandardError => e
-                error = RuntimeError.new('Narrative episode recording failed')
+                error = RuntimeError.new("Narrative episode recording failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :stamp_narrative_episode, source_class: e.class.name)
               end
@@ -79,7 +79,7 @@ module Legion
 
                 @narrative_client ||= Legion::Extensions::Agentic::Self::NarrativeIdentity::Client.new
               rescue StandardError => e
-                error = RuntimeError.new('Narrative client initialization failed')
+                error = RuntimeError.new("Narrative client initialization failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :resolve_narrative_identity, source_class: e.class.name)
                 nil

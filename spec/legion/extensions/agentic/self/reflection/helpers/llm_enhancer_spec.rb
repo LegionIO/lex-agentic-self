@@ -17,7 +17,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       prompt = Legion::JSON.dump({ questions: ['What changed?'], observations: ['説明'] })
       text = 'REFLECTION: A changed observation'
       marker = "action=gaia_llm_call source=lex-agentic-self operation=reflect_on_dream api=chat input_bytes=#{prompt.bytesize} " \
-               "system_bytes=#{described_class::DREAM_PROMPT.bytesize} admitted=2"
+               "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::DREAM_PROMPT.bytesize} admitted=2"
       expect(described_class.log).to receive(:unknown).with(marker).once.ordered
       expect(Legion::LLM).to receive(:chat).with(hash_including(message: prompt)).once.ordered.and_return(reply(content: text))
       expect(described_class.reflect_on_dream(dream_results: { evidence: data })).to eq(reflection: 'A changed observation')
@@ -73,7 +73,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       allow(Legion::LLM).to receive(:started?).and_return(true)
       prompt = 'Réfléchir à ceci'
       marker = "action=gaia_llm_call source=lex-agentic-self operation=enhance api=chat input_bytes=#{prompt.bytesize} " \
-               "system_bytes=#{described_class::SYSTEM_PROMPT.bytesize}"
+               "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize}"
       expect(described_class.log).to receive(:unknown).with(marker).once.ordered
       expect(Legion::LLM).to receive(:chat).with(hash_including(message: prompt)).once.ordered.and_raise(IOError, 'provider failed')
       expect { described_class.enhance(prompt: prompt) }.to raise_error(IOError, 'provider failed')

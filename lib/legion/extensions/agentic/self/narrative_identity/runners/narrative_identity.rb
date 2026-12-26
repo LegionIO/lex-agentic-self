@@ -24,8 +24,7 @@ module Legion
                 log.debug { "[narrative_identity] recorded episode #{episode.id[0..7]} type=#{episode_type}" }
                 { success: true, episode: episode.to_h }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :record_episode)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :record_episode)
               end
 
               def assign_episode_to_chapter(episode_id:, chapter_id:, engine: nil, **)
@@ -33,8 +32,7 @@ module Legion
                 log.debug { "[narrative_identity] assign episode=#{episode_id[0..7]} ok=#{result}" }
                 { success: result, episode_id: episode_id, chapter_id: chapter_id }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :assign_episode_to_chapter)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :assign_episode_to_chapter)
               end
 
               def create_chapter(title:, label:, engine: nil, **)
@@ -45,8 +43,7 @@ module Legion
                 log.debug { "[narrative_identity] created chapter #{chapter.id[0..7]} label=#{label}" }
                 { success: true, chapter: chapter.to_h }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :create_chapter)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :create_chapter)
               end
 
               def close_chapter(chapter_id:, engine: nil, **)
@@ -54,8 +51,7 @@ module Legion
                 log.debug { "[narrative_identity] close_chapter #{chapter_id[0..7]} ok=#{result}" }
                 { success: result, chapter_id: chapter_id }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :close_chapter)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :close_chapter)
               end
 
               def add_theme(name:, theme_type:, engine: nil, **)
@@ -66,8 +62,7 @@ module Legion
                 log.debug { "[narrative_identity] added theme #{theme.id[0..7]} type=#{theme_type}" }
                 { success: true, theme: theme.to_h }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :add_theme)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :add_theme)
               end
 
               def link_theme(episode_id:, theme_id:, engine: nil, **)
@@ -75,8 +70,7 @@ module Legion
                 log.debug { "[narrative_identity] link theme=#{theme_id[0..7]} episode=#{episode_id[0..7]} ok=#{result}" }
                 { success: result, episode_id: episode_id, theme_id: theme_id }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :link_theme)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :link_theme)
               end
 
               def reinforce_theme(theme_id:, amount:, engine: nil, **)
@@ -84,8 +78,7 @@ module Legion
                 log.debug { "[narrative_identity] reinforce theme=#{theme_id[0..7]} amount=#{amount} ok=#{result}" }
                 { success: result, theme_id: theme_id, amount: amount }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :reinforce_theme)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :reinforce_theme)
               end
 
               def narrative_coherence(engine: nil, **)
@@ -93,8 +86,7 @@ module Legion
                 log.debug { "[narrative_identity] coherence=#{score}" }
                 { success: true, coherence: score }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :narrative_coherence)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :narrative_coherence)
               end
 
               def identity_summary(engine: nil, **)
@@ -102,8 +94,7 @@ module Legion
                 log.debug { '[narrative_identity] identity_summary requested' }
                 { success: true, summary: summary }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :identity_summary)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :identity_summary)
               end
 
               def life_story(engine: nil, **)
@@ -111,8 +102,7 @@ module Legion
                 log.debug { "[narrative_identity] life_story chapters=#{story.size}" }
                 { success: true, life_story: story }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :life_story)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :life_story)
               end
 
               def most_defining_episodes(limit: 5, engine: nil, **)
@@ -120,8 +110,7 @@ module Legion
                 log.debug { "[narrative_identity] defining_episodes count=#{episodes.size}" }
                 { success: true, episodes: episodes.map(&:to_h) }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :most_defining_episodes)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :most_defining_episodes)
               end
 
               def prominent_themes(engine: nil, **)
@@ -129,8 +118,7 @@ module Legion
                 log.debug { "[narrative_identity] prominent_themes count=#{themes.size}" }
                 { success: true, themes: themes.map(&:to_h) }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :prominent_themes)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :prominent_themes)
               end
 
               def current_chapter(engine: nil, **)
@@ -138,8 +126,7 @@ module Legion
                 log.debug { "[narrative_identity] current_chapter=#{chapter&.id&.slice(0..7)}" }
                 { success: true, chapter: chapter&.to_h }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :current_chapter)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :current_chapter)
               end
 
               def decay_themes(engine: nil, **)
@@ -147,8 +134,7 @@ module Legion
                 log.debug { '[narrative_identity] theme decay applied' }
                 { success: true }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :decay_themes)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :decay_themes)
               end
 
               def narrative_report(engine: nil, **)
@@ -156,13 +142,19 @@ module Legion
                 log.debug { '[narrative_identity] narrative_report generated' }
                 { success: true, report: report }
               rescue StandardError => e
-                handle_exception(e, level: :warn, operation: :narrative_report)
-                { success: false, error: e.message }
+                narrative_failure(error: e, operation: :narrative_report)
               end
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
               private
+
+              def narrative_failure(error:, operation:)
+                sanitized = RuntimeError.new("Narrative operation failed (#{error.class.name})")
+                sanitized.set_backtrace(["#{File.basename(__FILE__)}:#{operation}:in '#{operation}'"])
+                handle_exception(sanitized, level: :warn, operation: operation, source_class: error.class.name)
+                { success: false, error: sanitized.message }
+              end
 
               def resolve_engine(engine)
                 engine || (@default_engine ||= Helpers::NarrativeEngine.new)

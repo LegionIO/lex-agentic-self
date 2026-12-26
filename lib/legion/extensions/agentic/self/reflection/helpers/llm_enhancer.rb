@@ -62,7 +62,7 @@ module Legion
                 response = llm_chat(message: prompt, system: SYSTEM_PROMPT, **request_options(phase: phase))
                 response_text(response: response, started: started, action: :enhance)
               rescue StandardError => e
-                log.warn { "action=enhance status=failed error_class=#{e.class}" }
+                handle_exception(e, level: :warn, handled: false, operation: :enhance)
                 raise
               end
 
@@ -78,7 +78,7 @@ module Legion
                 text = response_text(response: response, started: started, action: :enhance_reflection)
                 parse_enhance_reflection_response(text) if text
               rescue StandardError => e
-                log.warn { "action=enhance_reflection status=failed error_class=#{e.class}" }
+                handle_exception(e, level: :warn, handled: false, operation: :enhance_reflection)
                 raise
               end
 
@@ -99,7 +99,7 @@ module Legion
                 text = response_text(response: response, started: started, action: :dream_reflection)
                 parse_reflect_on_dream_response(text) if text
               rescue StandardError => e
-                log.warn { "action=dream_reflection status=failed error_class=#{e.class}" }
+                handle_exception(e, level: :warn, handled: false, operation: :dream_reflection)
                 raise
               end
 

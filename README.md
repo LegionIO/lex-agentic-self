@@ -336,8 +336,10 @@ the worker unchanged.
 ## Actors
 
 Configure positive whole seconds under `extensions.agentic.self`. Each actor
-reads its interval when the host schedules it. Changing an interval does
-not enable an Identity operation.
+reads its interval when the host instantiates it. Changing an interval does
+not enable an Identity operation. A malformed interval raises during
+instantiation and disables that timer for the process lifetime; correct the
+setting and restart the host.
 
 | Actor | Setting | Default seconds |
 |---|---|---:|

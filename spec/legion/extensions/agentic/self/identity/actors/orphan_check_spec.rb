@@ -12,7 +12,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck d
     events = []
     allow(actor.log).to receive(:debug) { |&block| events << block.call }
     expect(actor).not_to receive(:data_connected?)
-    expect(actor.manual).to eq(skipped: true, reason: :maintenance_disabled)
+    expect(actor.manual(task_id: 1)).to eq(skipped: true, reason: :maintenance_disabled)
     expect(events).to include(a_string_including('action=maintenance_admission', 'enabled=false'),
                               a_string_including('action=maintenance status=skipped', 'reason=maintenance_disabled'))
   end
@@ -101,6 +101,36 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Actor::OrphanCheck d
           Legion::Settings.with_overlay(data: { connected: nil }) { expect(timer.enabled?).to be(false) }
           Legion::Settings.with_overlay(data: { connected: false }) { expect(timer.enabled?).to be(false) }
           Legion::Settings.with_overlay(data: { connected: true }) { expect(timer.enabled?).to be(true) }
+        end
+      end
+      it 'cancels a constructor timer when the maintenance switch is disabled' do
+        disabled_permission = { agentic: { self: { identity: { entra: { setting => false } } } } }
+        cancelled = false
+        base = Class.new do
+          include Legion::Extensions::Helpers::Lex
+        end
+        instrumented = Class.new(base) do
+          define_method(:cancel) { cancelled = true }
+          define_method(:maintenance_switch) { setting }
+        end
+        instrumented.include(Legion::Extensions::Agentic::Self::Identity::Helpers::Maintenance)
+        Legion::Settings.with_overlay(data: { connected: true }, extensions: disabled_permission) { instrumented.new }
+        expect(cancelled).to be(true)
+      end
+
+      it 'accepts additive keyword context on permitted dispatch' do
+        base = Class.new do
+          include Legion::Extensions::Helpers::Lex
+
+          def manual
+            { dispatched: true }
+          end
+        end
+        test_actor = Class.new(base)
+        test_actor.define_method(:maintenance_switch) { setting }
+        test_actor.include(Legion::Extensions::Agentic::Self::Identity::Helpers::Maintenance)
+        Legion::Settings.with_overlay(data: { connected: true }, extensions: permission) do
+          expect(test_actor.new.manual(task_id: 1)).to eq(dispatched: true)
         end
       end
 

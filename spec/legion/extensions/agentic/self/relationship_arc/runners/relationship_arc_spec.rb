@@ -52,6 +52,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Runners::Rela
         expect(host).to receive(:handle_exception).with(an_instance_of(RuntimeError), level: :error, operation: operation, source_class: 'IOError') do |error|
           expect(error.cause).to be_nil
           expect(error.message).not_to include('sensitive fixture')
+          expect(error.message).to include('IOError')
           expect(error.backtrace).to contain_exactly(include('relationship_arc.rb', operation.to_s))
         end
         result = host.record_milestone(agent_id: 'example', type: :first_interaction, description: 'example', significance: 0.8)
