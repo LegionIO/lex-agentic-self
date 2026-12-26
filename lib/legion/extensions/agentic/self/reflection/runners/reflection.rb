@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/self/helpers/validation'
+require 'legion/extensions/agentic/self/tick_metrics'
 
 module Legion
   module Extensions
@@ -9,10 +12,12 @@ module Legion
         module Reflection
           module Runners
             module Reflection
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
               def reflect(tick_results: {}, enhance: true, **)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 reflection_store.record_metrics(tick_results: tick_results)
 
                 new_reflections = Legion::Extensions::Agentic::Self::Reflection::Helpers::Monitors.run_all(
@@ -40,7 +45,10 @@ module Legion
                   end
                 end
 
-                log.debug "[reflection] generated #{new_reflections.size} reflections, health=#{reflection_store.cognitive_health}"
+                log.debug do
+                  "action=reflect generated=#{new_reflections.size} enhanced=#{new_reflections.count { |entry| entry[:source] == :llm }} " \
+                    "health=#{reflection_store.cognitive_health} elapsed_ms=#{::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started}"
+                end
 
                 {
                   reflections_generated: new_reflections.size,
@@ -62,15 +70,22 @@ module Legion
                   end
                 end
 
-                reflection ||= build_mechanical_dream_reflection(dream_results)
+                unless reflection
+                  evidence = Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.dream_evidence(dream_results: dream_results)
+                  reflection = build_mechanical_dream_reflection(dream_results, evidence)
+                  proposal = dream_proposal(dream_results, evidence) if enhance == false
+                end
 
-                log.debug "[reflection] dream reflection generated source=#{source}"
-                { reflection: reflection, source: source }
+                log.info do
+                  "action=reflect_on_dream source=#{source} response_bytes=#{reflection.bytesize} " \
+                    "proposal=#{proposal&.fetch(:field) || :none} index=#{proposal&.fetch(:index)}"
+                end
+                { reflection: reflection, source: source, proposal: proposal }.compact
               end
 
               def cognitive_health(**)
                 health = reflection_store.cognitive_health
-                log.debug "[reflection] cognitive health: #{health}"
+                log.debug { "[reflection] cognitive health: #{health}" }
                 {
                   health:            health,
                   category_scores:   Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::CATEGORIES.to_h do |category|
@@ -84,19 +99,27 @@ module Legion
 
               def recent_reflections(limit: Legion::Extensions::Agentic::Self.settings[:reflection][:recent_limit], **)
                 reflections = reflection_store.recent(limit: limit)
+                log.debug { "action=recent_reflections count=#{reflections.size} limit=#{limit}" }
                 { reflections: reflections.map { |r| format_reflection(r) } }
               end
 
               def reflections_by_category(category:, **)
                 cat = category.to_sym
                 reflections = reflection_store.by_category(cat)
+                log.debug { "action=reflections_by_category category=#{cat} count=#{reflections.size}" }
                 { category: cat, reflections: reflections.map { |r| format_reflection(r) } }
               end
 
               def adapt(reflection_id:, **)
                 reflection = reflection_store.get(reflection_id)
-                return { error: :not_found } unless reflection
-                return { error: :already_acted } if reflection[:acted_on]
+                unless reflection
+                  log.debug { 'action=adapt status=skipped reason=not_found' }
+                  return { error: :not_found }
+                end
+                if reflection[:acted_on]
+                  log.debug { 'action=adapt status=skipped reason=already_acted' }
+                  return { error: :already_acted }
+                end
 
                 reflection_store.mark_acted_on(reflection_id)
                 log.info "[reflection] adapted: #{reflection[:observation]}"
@@ -104,6 +127,7 @@ module Legion
               end
 
               def reflection_stats(**)
+                log.debug { "action=reflection_stats current=#{reflection_store.count} total=#{reflection_store.total_generated}" }
                 {
                   total_generated:  reflection_store.total_generated,
                   current_count:    reflection_store.count,
@@ -116,10 +140,28 @@ module Legion
 
               private
 
-              def build_mechanical_dream_reflection(dream_results)
+              # Return the original position, even if an earlier item
+              # exceeded the reflection limit. The host retains the evidence.
+              def dream_proposal(dream_results, evidence)
+                return unless Legion::Extensions::Agentic::Self::TickMetrics.usable?(phase: dream_results)
+                return if dream_results.values_at(:revoked, :stale, :withdrawn, :invalidated).any?
+
+                %i[next_checks questions].each do |field|
+                  selected = evidence[field]&.first
+                  next unless selected
+
+                  original = dream_results[:evidence][field]
+                  next unless original.is_a?(Array)
+
+                  index = original.index(selected)
+                  return { field: field, index: index } if index
+                end
+                nil
+              end
+
+              def build_mechanical_dream_reflection(dream_results, evidence)
                 return 'Dream cycle completed.' unless dream_results.is_a?(Hash) && dream_results.any?
 
-                evidence = Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer.dream_evidence(dream_results: dream_results)
                 if evidence.any?
                   topic = evidence.values.first.first
                   check = evidence[:next_checks]&.first

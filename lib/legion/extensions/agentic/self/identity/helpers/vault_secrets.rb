@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -13,12 +15,12 @@ module Legion
             #
             # Legion uses legion-crypt for Vault access. If Vault is not connected,
             # methods return nil/false gracefully.
+            # Report only the rescue location because provider messages, causes
+            # and backtraces can carry private request data.
             module VaultSecrets
-              VAULT_PATH_PREFIX = 'secret/data/legion/workers'
+              extend Legion::Logging::Helper
 
-              def self.log
-                Legion::Logging
-              end
+              VAULT_PATH_PREFIX = 'secret/data/legion/workers'
 
               def self.secret_path(worker_id)
                 "#{VAULT_PATH_PREFIX}/#{worker_id}/entra"
@@ -34,10 +36,12 @@ module Legion
                 data[:entra_app_id] = entra_app_id if entra_app_id
 
                 vault_write(path, data)
-                Legion::Logging.info "[identity:vault] stored Entra credentials for worker=#{worker_id}"
+                log.info "[identity:vault] stored Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
-                Legion::Logging.error "[identity:vault] failed to store credentials for worker=#{worker_id}: #{e.message}"
+                error = RuntimeError.new("Identity secret storage failed (#{e.class.name})")
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :store_client_secret, source_class: e.class.name)
                 false
               end
 
@@ -48,9 +52,13 @@ module Legion
 
                 path = secret_path(worker_id)
                 result = Legion::Crypt.read(path)
-                result&.dig(:data, :data) || result&.dig(:data)
+                entry = result&.dig(:data, :data) || result&.dig(:data)
+                log.debug { "action=read_client_secret found=#{!entry.nil?}" }
+                entry
               rescue StandardError => e
-                Legion::Logging.error "[identity:vault] failed to read credentials for worker=#{worker_id}: #{e.message}"
+                error = RuntimeError.new("Identity secret read failed (#{e.class.name})")
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :read_client_secret, source_class: e.class.name)
                 nil
               end
 
@@ -61,10 +69,12 @@ module Legion
 
                 path = secret_path(worker_id)
                 Legion::Crypt.delete(path)
-                Legion::Logging.info "[identity:vault] deleted Entra credentials for worker=#{worker_id}"
+                log.info "[identity:vault] deleted Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
-                Legion::Logging.error "[identity:vault] failed to delete credentials for worker=#{worker_id}: #{e.message}"
+                error = RuntimeError.new("Identity secret deletion failed (#{e.class.name})")
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :delete_client_secret, source_class: e.class.name)
                 false
               end
 
@@ -73,7 +83,9 @@ module Legion
                   defined?(Legion::Settings) &&
                   Legion::Settings[:crypt][:vault][:connected] == true
               rescue StandardError => e
-                log.error "[identity:vault] vault_available? check failed: #{e.message}"
+                error = RuntimeError.new("Identity provider availability check failed (#{e.class.name})")
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :vault_available?, source_class: e.class.name)
                 false
               end
             end

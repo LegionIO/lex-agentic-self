@@ -7,10 +7,20 @@ module Legion
     module Agentic
       module Self
         module Helpers
-          # Validate the supplied measurements and limits before changing state.
+          # Validate supplied measurements, limits and replies before changing state.
           # No defaults are merged here and the supplied values remain untouched.
           module Validation
             class << self
+              # A partial provider reply can already contain every expected label.
+              def completed_assistant_text?(response:, **)
+                return false unless response.is_a?(Legion::LLM::Inference::Response) && response.tools == []
+                return false unless response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason])
+                return false unless response.message.is_a?(Hash) && response.message[:role] == :assistant
+
+                text = response.message[:content]
+                text.is_a?(String) && text.valid_encoding? && (text.encoding == Encoding::UTF_8 || text.ascii_only?) && !text.strip.empty?
+              end
+
               def initiative!(values:, **)
                 raise ArgumentError, 'agentic.self.initiative must be a hash' unless values.is_a?(Hash)
 
@@ -20,6 +30,8 @@ module Legion
                   integer!(values, key, bounds[key]..values[:max_support])
                 end
                 fractions!(values, :clarification_weight)
+                raise ArgumentError, 'clarifications_enabled must be boolean' unless [true, false].include?(values[:clarifications_enabled])
+
                 nil
               end
 

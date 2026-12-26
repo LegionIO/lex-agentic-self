@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.1.24] - 2026-12-26
+
+### Fixed
+- Load complete logging defaults for standalone Self components, sanitize narrative and identity exception events, accept maintenance callback keyword context, and cancel disabled identity timers defensively.
+- Report inconclusive Graph lookups without treating them as worker deletion, and route LLM operation failures through native exception handling before re-raising.
+
+## [0.1.23] - 2026-12-24
+
+### Fixed
+- Report architecture, identity storage and narrative failures through the native exception handler. Keep provider and narrative error details out of structured events while preserving existing return values.
+
+## [0.1.22] - 2026-12-22
+
+### Added
+- Read the idle, narrative decay and voice decay intervals from `extensions.agentic.self`. Require positive whole seconds and retain the existing defaults. The Identity permissions remain independent.
+- Emit one native `unknown` event with `action=gaia_llm_call` before each Reflection and SelfTalk chat. Include message and system byte counts without prompt content. Skipped calls emit no call event.
+- Report eligible initiative candidates, feedback and check counts, selected reasons and abstentions. Log scoped tick measurements, entropy deferrals, and accepted dream categories.
+- Trace direct runners and actor decisions through the native logger. Report reflection and dialogue model sizes, elapsed times and rejected responses. Record identity maintenance admission, skipped work and totals.
+
+## [0.1.21] - 2026-12-22
+
+### Added
+- Select one unresolved question during active imprinting. Prioritize a choice about an approved local reference for a supported need, then rank tentative readings by relevance, confidence and uncertainty. Only the selected fact ID leaves Self.
+- Respect the live Coldstart switch and the new `extensions.agentic.self.initiative.clarifications_enabled` setting. Requires `lex-coldstart` 0.1.8 or later.
+- Compare successive human judgments of verified work in the same domain and scope. When two methods tie, consistent positive feedback can favor an eligible clarification. Missing judgments carry no score.
+- Let mechanical dream reflection nominate an existing check or question by category and index. The host can forward that selection without copying reflection prose into a job.
+
+### Fixed
+- Accept only completed assistant text without tool calls in SelfTalk and Reflection. Failed, filtered or truncated replies cannot replace local observations, dream reflections, dialogue turns or conclusions.
+- Disable automatic identity maintenance by default. Credential refresh requires `rotation_enabled: true` and orphan checks require `orphan_check_enabled: true` in `extensions.agentic.self.identity.entra`. Both timers recheck permission and Data connectivity before dispatch.
+- Keep workers active after denied, throttled or transient directory failures. Only HTTP 404 or an explicitly disabled owner on a successful lookup can trigger an automatic pause.
+
 ## [0.1.20] - 2026-12-22
 
 ### Fixed

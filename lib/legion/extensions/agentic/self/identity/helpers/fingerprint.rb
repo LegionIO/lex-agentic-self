@@ -64,6 +64,7 @@ module Legion
                 limit = limits[:max_history]
                 @entropy_history << { entropy: entropy, at: Time.now.utc }
                 @entropy_history.shift(@entropy_history.size - limit) if @entropy_history.size > limit
+                log.debug { "action=current_entropy dimensions=#{observations.size} history=#{@entropy_history.size}" }
                 entropy
               end
 

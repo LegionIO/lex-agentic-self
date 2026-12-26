@@ -9,13 +9,12 @@ module Legion
       module Self
         module Identity
           module Actor
-            # Periodic orphan detection: scans active workers for disabled Entra apps
-            # or inactive owners. Runs every 4 hours by default.
-            # Requires legion-data for worker records.
+            # When enabled, check active workers every four hours by default.
             class OrphanCheck < Legion::Extensions::Actors::Every
               include Legion::Extensions::Agentic::Self::Identity::Helpers::Maintenance
 
               def runner_function
+                log.debug { 'action=select_job function=check_orphans' }
                 'check_orphans'
               end
 
@@ -25,6 +24,10 @@ module Legion
 
                 interval
               end
+
+              private
+
+              def maintenance_switch = :orphan_check_enabled
             end
           end
         end

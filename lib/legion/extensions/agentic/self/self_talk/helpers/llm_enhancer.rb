@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'legion/llm'
+require 'legion/logging/helper'
+require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/version'
 
 module Legion
@@ -24,28 +26,61 @@ module Legion
                 Be concise (1-3 sentences). Stay in character. Take a clear position.
               PROMPT
 
+              extend Legion::Logging::Helper
               extend Legion::LLM::Helper
 
               module_function
 
-              def available?(**) = llm_connected?
+              def available?(**)
+                connected = llm_connected?
+                log.debug { 'action=inference status=skipped reason=not_connected' } unless connected
+                connected
+              end
 
               def generate_turn(voice_type:, topic:, prior_turns:, **)
                 return unless available?
 
                 prompt = build_generate_turn_prompt(voice_type: voice_type, topic: topic, prior_turns: prior_turns)
+                log.unknown 'action=gaia_llm_call source=lex-agentic-self operation=generate_turn api=chat ' \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} prior_turns=#{prior_turns.size}"
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, **request_options(operation: :generate_turn))
-                text = response&.message&.dig(:content)
-                parse_generate_turn_response(text.strip) if text.is_a?(String)
+                elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
+                unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+                  log.warn { "action=generate_turn status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }
+                  return
+                end
+
+                text = response.message[:content].strip
+                result = parse_generate_turn_response(text)
+                log.debug { "action=generate_turn accepted=#{!result.nil?} response_bytes=#{text.bytesize} elapsed_ms=#{elapsed}" }
+                result
+              rescue StandardError => e
+                handle_exception(e, level: :warn, handled: false, operation: :generate_turn)
+                raise
               end
 
               def summarize_dialogue(topic:, turns:, **)
                 return unless available?
 
                 prompt = build_summarize_dialogue_prompt(topic: topic, turns: turns)
+                log.unknown 'action=gaia_llm_call source=lex-agentic-self operation=summarize_dialogue api=chat ' \
+                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} turns=#{turns.size}"
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, **request_options(operation: :summarize_dialogue))
-                text = response&.message&.dig(:content)
-                parse_summarize_dialogue_response(text.strip) if text.is_a?(String)
+                elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
+                unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
+                  log.warn { "action=summarize_dialogue status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }
+                  return
+                end
+
+                text = response.message[:content].strip
+                result = parse_summarize_dialogue_response(text)
+                log.debug { "action=summarize_dialogue accepted=#{!result.nil?} response_bytes=#{text.bytesize} elapsed_ms=#{elapsed}" }
+                result
+              rescue StandardError => e
+                handle_exception(e, level: :warn, handled: false, operation: :summarize_dialogue)
+                raise
               end
 
               def request_options(operation:)

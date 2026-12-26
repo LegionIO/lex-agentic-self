@@ -22,9 +22,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Runners::SelfTalk, '
     before { allow(Legion::LLM).to receive(:started?).and_return(true) }
 
     it 'records the completed turn and uses it when requesting the conclusion' do
-      turn = Legion::LLM::Inference::Response.build(request_id: 'turn', conversation_id: dialogue_id,
+      turn = Legion::LLM::Inference::Response.build(request_id: 'turn', conversation_id: dialogue_id, stop: { reason: :end_turn },
                                                     message: { role: :assistant, content: "POSITION: question\nCONTENT: Who verified the rollback?" })
-      summary = Legion::LLM::Inference::Response.build(request_id: 'summary', conversation_id: dialogue_id,
+      summary = Legion::LLM::Inference::Response.build(request_id: 'summary', conversation_id: dialogue_id, stop: { reason: :stop_sequence },
                                                        message: { role: :assistant, content: "RECOMMENDATION: abstain\nSUMMARY: Verify the rollback first." })
       expect(Legion::LLM).to receive(:chat).once.with(hash_including(message: a_string_including('Shall we proceed?'))).ordered.and_return(turn)
       expect(Legion::LLM).to receive(:chat).once.with(hash_including(message: a_string_including('Who verified the rollback?'))).ordered.and_return(summary)
@@ -33,6 +33,19 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Runners::SelfTalk, '
       expect(result).to include(source: :llm, turn: include(content: 'Who verified the rollback?', position: :question))
       expect(client.conclude_dialogue(dialogue_id: dialogue_id)).to include(concluded: true)
       expect(client.dialogue_report(dialogue_id: dialogue_id)[:dialogue]).to include(turn_count: 1, conclusion: 'Verify the rollback first.')
+    end
+
+    it 'keeps error text out of stored turns and conclusions while preserving local dialogue' do
+      turn = Legion::LLM::Inference::Response.build(request_id: 'turn', conversation_id: dialogue_id, stop: { reason: :error },
+                                                    message: { role: :assistant, content: "POSITION: support\nCONTENT: Unfinished statement." })
+      summary = turn.with(message: { role: :assistant, content: "RECOMMENDATION: support\nSUMMARY: Unfinished conclusion." })
+      expect(Legion::LLM).to receive(:chat).twice.and_return(turn, summary)
+
+      result = client.generate_voice_turn(dialogue_id: dialogue_id, voice_id: voice_id)
+      expect(result[:source]).to eq(:mechanical)
+      expect(result.dig(:turn, :content)).not_to include('Unfinished statement.')
+      expect(client.conclude_dialogue(dialogue_id: dialogue_id)).to include(concluded: true)
+      expect(client.dialogue_report(dialogue_id: dialogue_id).dig(:dialogue, :conclusion)).to include('Dominant position:')
     end
 
     it 'leaves the dialogue open and unchanged after failed requests' do

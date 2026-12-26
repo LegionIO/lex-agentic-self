@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/self/helpers/validation'
 
 module Legion
@@ -9,6 +11,8 @@ module Legion
         module Reflection
           module Helpers
             module Monitors
+              extend Legion::Logging::Helper
+
               module_function
 
               def run_all(tick_results:, metric_history:, **)
@@ -19,6 +23,7 @@ module Legion
                 reflections.concat(monitor_trust(tick_results, metric_history))
                 reflections.concat(monitor_memory(tick_results))
                 reflections.concat(monitor_cognitive_load(tick_results))
+                log.debug { "action=run_monitors reflections=#{reflections.size} categories=#{reflections.map { |row| row[:category] }.tally}" }
                 reflections
               end
 

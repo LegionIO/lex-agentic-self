@@ -39,7 +39,8 @@ module Legion
         # The live limits can reduce new work without changing the stored format.
         def self.default_settings(**)
           {
-            initiative:       { **INITIATIVE_BOUNDS, clarification_weight: 1.0 },
+            default_mode_network: { idle_interval: 30 }, narrative_identity: { decay_interval: 600 }, self_talk: { volume_decay_interval: 300 },
+            initiative:       { **INITIATIVE_BOUNDS, clarification_weight: 1.0, clarifications_enabled: true },
             competence:       {
               max_history: Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_HISTORY,
               max_methods: Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_CAPABILITIES,
@@ -53,7 +54,7 @@ module Legion
             },
             identity:         {
               entra: {
-                token_scope: 'https://graph.microsoft.com/.default', rotation_enabled: false,
+                token_scope: 'https://graph.microsoft.com/.default', rotation_enabled: false, orphan_check_enabled: false,
                 rotation_buffer_days: 30, standalone_role: 'governance-observer',
                 orphan_check_interval: 14_400, credential_refresh_interval: 21_600, token_refresh_buffer: 300, token_ttl: 3600
               },

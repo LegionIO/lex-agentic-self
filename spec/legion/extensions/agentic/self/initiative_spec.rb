@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'open3'
 require 'legion/extensions/agentic/self/initiative'
 
 RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
@@ -37,6 +38,22 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
 
   def rated(trial:, success: true, **)
     [trial, grade(trial: trial, kind: 'check'), grade(trial: trial, success: success)]
+  end
+
+  it 'accounts for eligible candidates, evidence and abstention on the selected scope' do
+    selector = Legion::Extensions::Agentic::Self::Initiative.new(**owner)
+    details = []
+    milestones = []
+    allow(selector.log).to receive(:debug) { |&block| details << block.call }
+    allow(selector.log).to receive(:info) { |&block| milestones << block.call }
+
+    selected = selector.choose(needs: [need], history: rated(trial: attempt(approach: 'checklist')))
+    expect(selected).to include(status: :chosen, reason: :human_benefit)
+    expect(details).to include(a_string_including('action=choose_initiative needs=1 eligible=1 history=3', 'attempts=1', 'options=4'))
+    expect(milestones).to include(a_string_including('status=chosen reason=human_benefit', 'reports=1 checks=1'))
+    expect(selector.choose(needs: [], history: [])).to include(status: :abstained)
+    expect(details).to include(a_string_including('status=abstained reason=no_eligible_need'))
+    expect(milestones.size).to eq(1)
   end
 
   it 'chooses different work for the same person and options only after the histories diverge' do
@@ -231,5 +248,88 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
     expect(choose(needs: [need] * 33)).to include(status: :abstained, reason: :invalid_input)
     expect(choose(history: [attempt(approach: 'draft')] * 129)).to include(status: :abstained, reason: :invalid_input)
     expect(choose(needs: [need.merge(options: ['draft'] * 17)])).to include(status: :abstained)
+  end
+
+  describe 'measured consistency of prior human judgments' do
+    let(:open_need) { need.merge(options: %w[draft diagnostic_questions], clarifying_options: ['diagnostic_questions']) }
+    let(:mixed) { [true, false, true, false, true] }
+    let(:steady) { [false, false, true, true, true] }
+
+    def reports_for(method:, values:, **)
+      values.each_with_index.flat_map do |value, index|
+        key = "#{method}-#{index}"
+        trial = attempt(approach: method, id: digest(key: key), need_id: digest(key: "need-#{key}"), focus: digest(key: "focus-#{key}"))
+        rated(trial: trial, success: value)
+      end
+    end
+
+    def pattern_history(first:, second:, **)
+      reports_for(method: 'draft', values: first) + reports_for(method: 'diagnostic_questions', values: second)
+    end
+
+    it 'changes a tied next method only with a measured pattern and restores the same decision in a new process' do
+      history = pattern_history(first: mixed, second: steady)
+      result = choose(needs: [open_need], history: history)
+      draft, questions = result[:scores]
+      expect(draft.values_at(:score, :benefit, :technical)).to eq(questions.values_at(:score, :benefit, :technical))
+      expect(draft[:pattern]).to include(status: :measured, window: 10, observations: 5, comparisons: 4, agreements: 0, consistency: 0.0)
+      expect(questions[:pattern]).to include(status: :measured, observations: 5, comparisons: 4, agreements: 3, consistency: 0.75)
+      expect(result).to include(approach: 'diagnostic_questions', reason: :human_benefit)
+      reversed = choose(needs: [open_need], history: pattern_history(first: steady, second: mixed))
+      expect(reversed[:approach]).to eq('draft')
+
+      program = <<~RUBY
+        require 'legion/extensions/agentic/self/initiative'
+        input = Legion::JSON.load($stdin.read)
+        result = Legion::Extensions::Agentic::Self.choose_initiative(**input)
+        abort unless result[:approach] == 'diagnostic_questions' && result[:scores].last[:pattern][:agreements] == 3
+      RUBY
+      payload = Legion::JSON.dump(owner.merge(needs: [open_need], history: history))
+      _, error, status = Open3.capture3({ 'LEGION_DNS_BOOTSTRAP' => 'false' }, RbConfig.ruby, '-e', program, stdin_data: payload)
+      expect(status).to be_success, error
+    end
+
+    it 'withholds the pattern on missing, foreign, technical-only or duplicated support' do
+      history = pattern_history(first: mixed, second: steady)
+      foreign = [owner.merge(agent_id: 'another'), owner.merge(identity: digest(key: 'another')), owner.merge(generation: digest(key: 'elsewhere'))]
+      ignored = foreign.map { |other| history.map { |row| row.merge(scope: scope_for(ids: other)) } }
+      ignored << history.reject { |row| row[:kind] == 'benefit' }
+      ignored << (history.first(3) * 5)
+      ignored << history.map { |row| row[:kind] == 'benefit' ? row.merge(source: 'model') : row }
+      (ignored + [[]]).each do |events|
+        result = choose(needs: [open_need], history: events)
+        expect(result[:approach]).to eq('draft')
+        result[:scores].each do |score|
+          expect(score[:pattern]).to include(status: :unavailable, comparisons: 0)
+          expect(score[:pattern]).not_to have_key(:consistency)
+        end
+      end
+    end
+
+    it 'keeps a current preference, a rejection and an unanswered question ahead of a historical tie' do
+      history = pattern_history(first: mixed, second: steady)
+      preferred = open_need.merge(preferred_approach: 'draft')
+      expect(choose(needs: [preferred], history: history)[:approach]).to eq('draft')
+      pending = attempt(approach: 'diagnostic_questions')
+      expect(choose(needs: [open_need], history: history + [pending])[:approach]).to eq('draft')
+      rejected = history + rated(trial: pending, success: false)
+      expect(choose(needs: [open_need], history: rejected)[:approach]).to eq('draft')
+      expect(choose(needs: [open_need], history: history.map { |row| row.merge(domain: 'another') })[:approach]).to eq('draft')
+    end
+
+    it 'respects the active measurement window, minimum and opt-outs on replay' do
+      history = pattern_history(first: mixed, second: [false, true, true, false, true])
+      policies = [
+        { personality: { trend_window: 3, min_samples: 3 } }, { personality: { min_samples: 6 } },
+        { personality: { partner_weights: { partner_consistency: 0.0 } } },
+        { initiative: { clarifications_enabled: false } }, { initiative: { clarification_weight: 0.0 } }
+      ]
+      policies.each do |policy|
+        Legion::Settings.with_overlay(extensions: { agentic: { self: policy } }) do
+          expect(choose(needs: [open_need], history: history)[:approach]).to eq('draft')
+        end
+      end
+      expect(choose(needs: [open_need], history: history)[:approach]).to eq('diagnostic_questions')
+    end
   end
 end

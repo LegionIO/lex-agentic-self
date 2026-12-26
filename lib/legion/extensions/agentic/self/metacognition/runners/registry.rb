@@ -14,6 +14,7 @@ module Legion
         module Metacognition
           module Runners
             module Registry
+              include Legion::Logging::Helper
               include Legion::Data::Helper
 
               extend self
@@ -37,6 +38,7 @@ module Legion
                 else
                   store.deregister(name)
                 end
+                log.debug { 'action=deregister_extension status=completed' }
                 { success: true, name: name }
               end
 
@@ -47,6 +49,7 @@ module Legion
                              else
                                store.list(status: status, category: category)
                              end
+                log.debug { "action=list_extensions count=#{extensions.size}" }
                 { success: true, extensions: extensions, count: extensions.size }
               end
 
@@ -56,8 +59,12 @@ module Legion
                       else
                         store.get(name)
                       end
-                return { success: false, error: :not_found } unless ext
+                unless ext
+                  log.debug { 'action=extension_status status=skipped reason=not_found' }
+                  return { success: false, error: :not_found }
+                end
 
+                log.debug { 'action=extension_status found=true' }
                 { success: true, extension: ext }
               end
 
@@ -68,8 +75,12 @@ module Legion
                          else
                            store.update(name, attrs)
                          end
-                return { success: false, error: :not_found } unless result
+                unless result
+                  log.debug { 'action=update_extension status=skipped reason=not_found' }
+                  return { success: false, error: :not_found }
+                end
 
+                log.debug { "action=update_extension status=updated fields=#{attrs.size}" }
                 { success: true, extension: result }
               end
 
@@ -83,6 +94,7 @@ module Legion
                 total = dist.values.sum
                 percentages = dist.transform_values { |v| total.positive? ? (v.to_f / total * 100).round(1) : 0.0 }
 
+                log.debug { "action=category_distribution categories=#{dist.size} total=#{total}" }
                 { success: true, distribution: dist, percentages: percentages, total: total }
               end
 
@@ -92,6 +104,7 @@ module Legion
                              else
                                store.by_health(threshold: threshold)
                              end
+                log.debug { "action=degraded_extensions count=#{extensions.size} threshold=#{threshold}" }
                 { success: true, extensions: extensions, count: extensions.size }
               end
 
@@ -112,6 +125,7 @@ module Legion
                   seeded += 1
                 end
 
+                log.debug { "action=seed_from_constants registered=#{seeded}" }
                 { success: true, seeded: seeded, total: capabilities.size }
               end
 

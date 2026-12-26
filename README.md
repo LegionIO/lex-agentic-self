@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.20
+**Version**: 0.1.23
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -33,9 +33,11 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 Reflection and SelfTalk use `Legion::LLM::Helper#llm_chat` once per assisted
 operation. Each request includes the system prompt and service identity and
 sets `tools: []`, `tool_choice: { mode: :none }` and `debate: false`.
-Reflection accepts a `prompt:` keyword. The helpers read `response.message[:content]`.
-The runners use local results when the service is stopped or the reply has
-no usable text. Readiness, routing and provider errors propagate to the caller.
+Reflection accepts a `prompt:` keyword. Both helpers read `response.message[:content]`
+only from a completed assistant response with no tool calls and an `end_turn`
+or `stop_sequence` stop. The runners keep local results when the service is
+stopped or a reply is missing, partial, filtered or unusable. Exceptions from
+readiness checks, routing and providers propagate to the caller.
 
 Dream reflection accepts screened text in `dream_results[:evidence]`. Counts
 and raw phase records stay local. With `enhance: false`, Self selects a concrete
@@ -123,14 +125,67 @@ weight for an early inference or a surprising rejection. Coldstart measures the
 remaining imprint window from this partnership's accepted interactions.
 
 The latest direct rejection excludes that approach for the topic. An unanswered
-question earns no grade and is withheld from repetition. Equal scores retain the
+question earns no grade and is withheld from repetition. Equal scores normally retain the
 caller's relevance order. The result is a proposal or an abstention with evidence
 IDs and scores. Executive retains ownership of work, withdrawal and authorization.
 
+Method scores include a `pattern` measured from consecutive human judgments
+after successful checks in this domain. The default personality settings use
+the latest ten reports and require at least five. The comparison
+count is one less than the number of reports. Consistency is the fraction of
+neighboring judgments that agree. Insufficient data reports `unavailable`
+without a consistency value.
+
+If score, benefit and technical record tie within one need, a permitted
+clarification can win with higher consistency, a helpful majority and a
+helpful latest report. This rule preserves explicit preferences and current
+topic feedback. It uses the same retained, scoped outcomes after restart
+and creates no separate history. Setting the clarification weight or
+partner consistency weight to zero disables the tie-break.
+
+### Choosing a question during imprinting
+
+GAIA supplies current decisions after checking the person's consent, project,
+relevance and Social's contact policy. Use the existing initiative entry point.
+
+```ruby
+decision = Legion::Extensions::Agentic::Self.choose_clarification(
+  agent_id: agent_id, identity: partner_digest, generation: partnership_scope,
+  imprint: imprint, candidates: authorized_candidates
+)
+```
+
+Each candidate carries the matching `agent_id`, `identity` and `scope`, an
+opaque fact `id`, `kind`, `source`, `evidence_ids`, `confidence`, `relevance`,
+`unresolved`, `supported` and `reason`. A `reference_choice` for an established
+need or opportunity takes priority when an approved reference matches it.
+For `needs_confirmation` or `conflicting_values`, a single human observation
+can justify asking for clarification. The existing evidence thresholds for
+acting on a need still apply. Relevance, confidence and Affect's imprint
+bonus rank choices within each group.
+
+The result contains `status: :selected` and one fact ID, or `status: :abstained`
+and a reason. Self keeps no text and sends no messages. The host owns the
+question, delivery, review and any subsequent action. Set
+`extensions.agentic.self.initiative.clarifications_enabled` to `false` to
+disable these selections. The default is `true`. Disabling Coldstart or
+ending the active imprint also stops selection.
+
+### Selecting a dream check
+
+With `enhance: false`, `reflect_on_dream` can add a `proposal` to its
+mechanical result. It identifies the first eligible `next_checks` item or
+an open `questions` item by its original zero-based index. Only the field
+and index belong in the host handoff. The host verifies that the current
+evidence and owner still match. Language then checks the position against
+the final narration input. Self makes no model call in this mode.
+
 ## Saving relationship arcs
 
-When GAIA is present, each arc belongs to the active agent and one relationship.
-Self uses GAIA’s private tracker API with the `bond` and `relationship_arc` tags
+The RelationshipArc client keeps milestones in memory. Its serialization
+methods are separate from the three client operations. Ordinary extension
+discovery does not register an arc tracker. An explicit hosted export uses
+GAIA’s private tracker API with the `bond` and `relationship_arc` tags
 and the host’s agent and identity digests. A missing scope, a blocked identity
 or a change of active agent prevents export and restoration. A delayed flush
 acknowledgement leaves newer changes pending.
@@ -140,6 +195,25 @@ own store. For node fingerprints, Self uses the local Identity models in
 `legion-data`. Self registers its migration when the host loads the extension. A single
 transaction keeps the dimensions and the format marker consistent. Private
 sessions skip node fingerprint persistence.
+
+## Reading Self logs
+
+Look under `[agentic][self]` for actor, runner and session events. Debug
+entries show eligible needs, observed attempts, comparisons and abstention
+reasons. Info records distinguish a chosen initiative from a submitted or
+completed job. Self proposes the work and the host owns its execution.
+
+Reflection logs show the counts by category that passed the evidence checks.
+Immediately before a chat, Reflection and SelfTalk emit one `unknown` event
+with `action=gaia_llm_call`, `source=lex-agentic-self`, the operation name and
+`api=chat`. The `input_bytes` field measures the message and `system_bytes`
+measures the system prompt separately. Counts describe the admitted evidence,
+monitors or dialogue turns. Local decisions and skipped requests emit no call
+event. A failed request still counts as one attempted call. A completed
+reply records the stripped response size and elapsed milliseconds. A warning
+indicates an incomplete reply or a failed call. A mechanical reflection may
+still supply a check without a model call. Maintenance logs distinguish actor
+admission from direct calls and report the counts scanned, skipped and refreshed.
 
 ## Learning settings
 
@@ -245,25 +319,42 @@ A provider-supplied expiry takes precedence over `token_ttl`, which defaults to
 3,600 seconds when the provider omits the expiry. `token_refresh_buffer` defaults
 to 300 seconds. Set it to zero to refresh only after expiry.
 
-The same Self section accepts `orphan_check_interval` and
-`credential_refresh_interval` in positive whole seconds. The identity timers
-skip work while Data is disconnected. Enabling rotation still requires manual
-Graph administration.
+Both timers default to off. In `extensions.agentic.self.identity.entra`, set
+`rotation_enabled` to `true` to schedule credential refresh or
+`orphan_check_enabled` to `true` to schedule orphan checks. Each switch
+controls only its own timer. `credential_refresh_interval` and
+`orphan_check_interval` accept positive whole seconds. Each timer requires
+connected Data at startup and rechecks its permission and connection before
+each run. Direct calls to the maintenance runners remain available. Graph
+rotation still requires manual administration.
+
+An orphan check can pause a local worker when the application or owner
+lookup returns HTTP 404, or when a successful owner lookup explicitly
+reports a disabled account. Denied, throttled and transient failures leave
+the worker unchanged.
 
 ## Actors
 
-- `Self::DefaultModeNetwork::Actor::Idle` — interval actor, activates DMN during idle periods
-- `Self::Identity::Actor::CredentialRefresh` — checks credentials every six hours by default
-- `Self::Identity::Actor::OrphanCheck` — runs every 14400s (4hr), checks for orphaned workers
-- `Self::NarrativeIdentity::Actor::NarrativeDecay` — interval actor, decays narrative identity strength
-- `Self::SelfTalk::Actor::VolumeDecay` — runs every 300s, decays inner voice volumes
+Configure positive whole seconds under `extensions.agentic.self`. Each actor
+reads its interval when the host instantiates it. Changing an interval does
+not enable an Identity operation. A malformed interval raises during
+instantiation and disables that timer for the process lifetime; correct the
+setting and restart the host.
+
+| Actor | Setting | Default seconds |
+|---|---|---:|
+| `DefaultModeNetwork::Actor::Idle` | `default_mode_network.idle_interval` | 30 |
+| `NarrativeIdentity::Actor::NarrativeDecay` | `narrative_identity.decay_interval` | 600 |
+| `SelfTalk::Actor::VolumeDecay` | `self_talk.volume_decay_interval` | 300 |
+| `Identity::Actor::CredentialRefresh` | `identity.entra.credential_refresh_interval` | 21,600 (disabled) |
+| `Identity::Actor::OrphanCheck` | `identity.entra.orphan_check_interval` | 14,400 (disabled) |
 
 ## Dependencies
 
 The gem requires `legion-cache`, `legion-crypt`, `legion-data >= 1.11.12`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service.
 
 Initiative selection uses `lex-agentic-affect`, `lex-agentic-learning`,
-`lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.7
+`lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.8
 reads `extensions.coldstart` to determine how many accepted observations count toward imprint.
 
 ## Installation

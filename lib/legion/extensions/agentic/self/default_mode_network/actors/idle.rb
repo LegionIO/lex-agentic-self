@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
+require 'legion/extensions/agentic/self/settings'
 
 module Legion
   module Extensions
@@ -14,11 +15,16 @@ module Legion
               end
 
               def runner_function
+                log.debug { 'action=select_job function=update_dmn' }
                 'update_dmn'
               end
 
               def time
-                30
+                policy = Legion::Extensions::Agentic::Self.settings[:default_mode_network]
+                interval = policy[:idle_interval] if policy.is_a?(Hash)
+                raise ArgumentError, 'default_mode_network.idle_interval must be a positive integer' unless interval.is_a?(Integer) && interval.positive?
+
+                interval
               end
 
               def run_now?

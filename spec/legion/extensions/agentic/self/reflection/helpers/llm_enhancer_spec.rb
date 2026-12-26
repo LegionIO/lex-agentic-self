@@ -3,11 +3,89 @@
 RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer do
   def reply(content:)
     Legion::LLM::Inference::Response.build(
-      request_id: 'request', conversation_id: 'reflection', message: { role: :assistant, content: content }
+      request_id: 'request', conversation_id: 'reflection', message: { role: :assistant, content: content }, stop: { reason: :end_turn }
     )
   end
 
+  describe 'completed response validation' do
+    before { allow(Legion::LLM).to receive(:started?).and_return(true) }
+
+    it 'counts only admitted dream evidence and reports actual request and response sizes' do
+      details = []
+      allow(described_class.log).to receive(:debug) { |&block| details << block.call }
+      data = { questions: ['What changed?', nil], observations: ['説明'] }
+      prompt = Legion::JSON.dump({ questions: ['What changed?'], observations: ['説明'] })
+      text = 'REFLECTION: A changed observation'
+      marker = "action=gaia_llm_call source=lex-agentic-self operation=reflect_on_dream api=chat input_bytes=#{prompt.bytesize} " \
+               "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::DREAM_PROMPT.bytesize} admitted=2"
+      expect(described_class.log).to receive(:unknown).with(marker).once.ordered
+      expect(Legion::LLM).to receive(:chat).with(hash_including(message: prompt)).once.ordered.and_return(reply(content: text))
+      expect(described_class.reflect_on_dream(dream_results: { evidence: data })).to eq(reflection: 'A changed observation')
+      expect(details).to include(a_string_including('action=dream_evidence', 'questions', 'observations', 'inputs=3 admitted=2'))
+      expect(details.join).not_to include('action=gaia_llm_call')
+      expect(details).to include(a_string_matching(/status=completed response_bytes=#{text.bytesize} elapsed_ms=\d+/))
+      expect(details.join).not_to include(data[:questions].first)
+    end
+
+    it 'distinguishes missing evidence from a rejected partial answer' do
+      events = []
+      allow(described_class.log).to receive(:debug) { |&block| events << block.call }
+      allow(described_class.log).to receive(:warn) { |&block| events << block.call }
+      expect(Legion::LLM).to receive(:chat).once.and_return(reply(content: 'unfinished').with(stop: { reason: :max_tokens }))
+      expect(described_class.reflect_on_dream(dream_results: {})).to be_nil
+      expect(described_class.reflect_on_dream(dream_results: { evidence: { questions: ['Check this'] } })).to be_nil
+      expect(events).to include(a_string_including('status=skipped reason=no_evidence'), a_string_including('status=rejected reason=no_completed_text'))
+    end
+
+    it 'accepts a completed stop sequence and keeps multilingual text intact' do
+      answer = reply(content: '  ¿Qué cambió?  ').with(stop: { reason: :stop_sequence })
+      expect(Legion::LLM).to receive(:chat).once.and_return(answer)
+      expect(described_class.enhance(prompt: 'Reflect')).to eq('¿Qué cambió?')
+    end
+
+    it 'rejects plausible observations and dream reflections without a successful terminal reason' do
+      answer = reply(content: "PREDICTION: An observation.\nREFLECTION: An explanation.")
+      [:error, :max_tokens, :content_filter, :tool_use, :pause_turn, :unknown, nil].each do |reason|
+        allow(Legion::LLM).to receive(:chat).and_return(answer.with(stop: { reason: reason }))
+        expect(described_class.enhance(prompt: 'Reflect')).to be_nil
+        expect(described_class.enhance_reflection(monitors_data: [], health_scores: {})).to be_nil
+        expect(described_class.reflect_on_dream(dream_results: { evidence: { questions: ['What changed?'] } })).to be_nil
+      end
+    end
+
+    it 'rejects malformed, non-assistant and tool-bearing envelopes before parsing text' do
+      answer = reply(content: 'A plausible observation.')
+      tool = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'check', source: :client, status: :pending)
+      invalid = "\xFF".dup.force_encoding(Encoding::UTF_8)
+      [
+        double(message: answer.message, stop: answer.stop, tools: []), answer.with(stop: {}), answer.with(stop: nil),
+        answer.with(message: nil), answer.with(message: answer.message.merge(role: :user)), answer.with(tools: [tool]),
+        reply(content: invalid), reply(content: '  '), reply(content: ['A fragment.'])
+      ].each do |response|
+        allow(Legion::LLM).to receive(:chat).and_return(response)
+        expect(described_class.enhance(prompt: 'Reflect')).to be_nil
+      end
+    end
+  end
+
   describe '.enhance' do
+    it 'counts a failed chat once before the provider raises and measures bytes without logging the message' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      prompt = 'Réfléchir à ceci'
+      marker = "action=gaia_llm_call source=lex-agentic-self operation=enhance api=chat input_bytes=#{prompt.bytesize} " \
+               "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize}"
+      expect(described_class.log).to receive(:unknown).with(marker).once.ordered
+      expect(Legion::LLM).to receive(:chat).with(hash_including(message: prompt)).once.ordered.and_raise(IOError, 'provider failed')
+      expect { described_class.enhance(prompt: prompt) }.to raise_error(IOError, 'provider failed')
+    end
+
+    it 'keeps a missing message with the native helper without logging a provider attempt' do
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect(described_class.log).not_to receive(:unknown)
+      expect(Legion::LLM).not_to receive(:chat)
+      expect { described_class.enhance(prompt: nil) }.to raise_error(ArgumentError)
+    end
+
     it 'uses the normal one-shot chat request and reads the completed message' do
       allow(Legion::LLM).to receive(:started?).and_return(true)
       response = reply(content: 'reflected')
@@ -24,8 +102,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
 
     it 'returns nil when not available' do
       allow(Legion::LLM).to receive(:started?).and_return(false)
+      expect(described_class.log).not_to receive(:unknown)
       expect(Legion::LLM).not_to receive(:chat)
       expect(described_class.enhance(prompt: 'hello')).to be_nil
+      expect(described_class.enhance_reflection(monitors_data: [], health_scores: {})).to be_nil
+      expect(described_class.reflect_on_dream(dream_results: { evidence: { observations: ['A valid observation.'] } })).to be_nil
     end
 
     it 'propagates invalid requests without trying another call' do
@@ -120,6 +201,17 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       expect(result[:observations]).not_to be_empty
     end
 
+    it 'reports one post-tick chat with the actual message size and monitor counts before dispatch' do
+      markers = []
+      expect(described_class.log).to(receive(:unknown).once.ordered { |line| markers << line })
+      expect(Legion::LLM).to receive(:chat).once.ordered do |message:, system:, **|
+        expect(markers).to eq(["action=gaia_llm_call source=lex-agentic-self operation=enhance_reflection api=chat input_bytes=#{message.bytesize} " \
+                               "system_bytes=#{system.bytesize} monitors=2 health_scores=7"])
+        fake_response
+      end
+      expect(described_class.enhance_reflection(monitors_data: monitors_data, health_scores: health_scores)).to have_key(:observations)
+    end
+
     it 'parses per-category observation text' do
       result = described_class.enhance_reflection(
         monitors_data: monitors_data,
@@ -182,6 +274,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
     end
 
     it 'does not reflect on numbers, raw traces or arbitrary keys' do
+      expect(described_class.log).not_to receive(:unknown)
       expect(Legion::LLM).not_to receive(:chat)
       data = dream_results.merge(evidence: { errors: ['internal'], questions: [3, '0.12'] })
       expect(described_class.reflect_on_dream(dream_results: data)).to be_nil

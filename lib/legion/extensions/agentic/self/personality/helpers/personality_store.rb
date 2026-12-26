@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'monitor'
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/personality/helpers/trait_model'
@@ -13,6 +15,7 @@ module Legion
           module Helpers
             class PersonalityStore
               include MonitorMixin
+              include Legion::Logging::Helper
 
               attr_reader :model
 
@@ -36,12 +39,14 @@ module Legion
                 scales = Legion::Extensions::Agentic::Self.settings[:tick_metrics]
                 Legion::Extensions::Agentic::Self::Helpers::Validation.tick_metrics!(values: scales)
                 metrics = Legion::Extensions::Agentic::Self::TickMetrics.extract(tick_results: tick_results)
-                synchronize do
+                changed = synchronize do
                   updated = @model.update(**extract_signals(metrics, scales))
                   partner_signals = extract_partner_signals(tick_results, scales)
                   partner_updated = @model.apply_partner_signals(**partner_signals) unless partner_signals.empty?
                   !updated.nil? || !partner_updated.nil?
                 end
+                log.debug { "action=update_personality measured=#{metrics.size} changed=#{changed}" }
+                changed
               end
 
               def full_description

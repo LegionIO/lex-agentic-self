@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 require 'legion/extensions/agentic/self/personality/helpers/personality_store'
 
 module Legion
@@ -9,6 +11,7 @@ module Legion
         module Personality
           module Runners
             module Personality
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -18,6 +21,7 @@ module Legion
                 personality_store.update(tick_results: tick_results)
                 model = personality_store.model
 
+                log.debug { "action=update_personality observations=#{model.observation_count} formed=#{model.formed?}" }
                 {
                   updated:           true,
                   observation_count: model.observation_count,
@@ -29,6 +33,7 @@ module Legion
 
               def personality_profile(**)
                 model = personality_store.model
+                log.debug { "action=personality_profile observations=#{model.observation_count} formed=#{model.formed?}" }
                 {
                   traits:       model.profile,
                   formed:       model.formed?,
@@ -40,6 +45,7 @@ module Legion
               end
 
               def describe_personality(**)
+                log.debug { "action=describe_personality formed=#{personality_store.model.formed?}" }
                 {
                   description: personality_store.full_description,
                   formed:      personality_store.model.formed?
@@ -49,8 +55,12 @@ module Legion
               def trait_detail(trait:, **)
                 model = personality_store.model
                 value = model.trait(trait)
-                return { trait: trait.to_sym, error: :unknown_trait } unless value
+                unless value
+                  log.debug { 'action=trait_detail status=skipped reason=unknown_trait' }
+                  return { trait: trait.to_sym, error: :unknown_trait }
+                end
 
+                log.debug { 'action=trait_detail status=found' }
                 {
                   trait:       trait.to_sym,
                   value:       value.round(3),
@@ -62,6 +72,7 @@ module Legion
 
               def personality_compatibility(other_profile:, **)
                 score = personality_store.compatibility_score(other_profile)
+                log.debug { "action=personality_compatibility measured=#{score.is_a?(Numeric)}" }
                 {
                   compatibility:  score,
                   interpretation: interpret_compatibility(score)
@@ -70,6 +81,7 @@ module Legion
 
               def personality_stats(**)
                 model = personality_store.model
+                log.debug { "action=personality_stats history=#{model.history.size} observations=#{model.observation_count}" }
                 {
                   observation_count: model.observation_count,
                   formed:            model.formed?,

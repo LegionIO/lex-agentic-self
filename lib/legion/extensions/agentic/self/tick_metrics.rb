@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 require 'legion/extensions/agentic/self/snapshot_fields'
 
 module Legion
@@ -9,6 +11,8 @@ module Legion
         # Keep only measured, successful phase data. In particular, a model's
         # stated confidence may prompt reflection, but is never observed accuracy.
         module TickMetrics
+          extend Legion::Logging::Helper
+
           SCORES = {
             working_memory_integration: %i[curiosity_intensity intensity resolution_rate].freeze,
             curiosity: %i[intensity].freeze, prediction_engine: %i[accuracy confidence].freeze, prediction: %i[accuracy].freeze,
@@ -43,6 +47,7 @@ module Legion
               value = tick_results[key]
               result[key] = value if number?(number: value) && value >= 0
             end
+            log.debug { "action=extract_metrics fields=#{tick_results.size} admitted=#{result.size} categories=#{result.keys.join(',')}" }
             result
           end
 
