@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.25] - 2026-12-27
+
+### Maintenance
+- Test Self and its dependency audit against the same Legion LLM revision with bounded PDF extraction and no pdf-reader dependency. Preserve the existing runtime dependency minimums.
+
 ## [0.1.24] - 2026-12-26
 
 ### Fixed
