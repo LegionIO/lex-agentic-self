@@ -21,13 +21,11 @@ module Legion
         # Executive supplies unresolved needs, allowed approaches and a bounded
         # chronological history. This returns a proposal and has no side effects.
         # Keep the established explicit keywords when adding the independent question input.
-        # rubocop:disable Metrics/ParameterLists
-        def self.choose_initiative(agent_id:, identity:, generation:, needs:, history: [], domain: nil, imprint: nil, questions: [], **)
+        def self.choose_initiative(agent_id:, identity:, generation:, needs:, history: [], domain: nil, imprint: nil, questions: [], **) # rubocop:disable Metrics/ParameterLists
           Legion::Extensions::Agentic::Self::Initiative.new(
             agent_id: agent_id, identity: identity, generation: generation
           ).choose(needs: needs, history: history, domain: domain, imprint: imprint, questions: questions)
         end
-        # rubocop:enable Metrics/ParameterLists
 
         # GAIA supplies the unresolved decisions that survived its consent,
         # relevance and reference checks for this exact relationship.
