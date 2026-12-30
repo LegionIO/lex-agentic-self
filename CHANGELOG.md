@@ -5,6 +5,9 @@
 ### Added
 - Accept scoped system questions through the existing initiative chooser's optional `questions:` input, retaining typed wonder subjects without human evidence. Existing human need admission and scoring remain unchanged.
 
+### Maintenance
+- Compile the SQLite development dependency on Ruby 4.1 previews to match the preview ABI; stable Ruby dependency resolution is unchanged.
+
 ## [0.1.25] - 2026-12-27
 
 ### Maintenance
