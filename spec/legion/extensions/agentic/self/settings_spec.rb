@@ -170,8 +170,8 @@ RSpec.describe Legion::Extensions::Agentic::Self, 'settings' do
     Dir.mktmpdir do |dir|
       checks.each do |component, check|
         env = { 'LEGION_DNS_BOOTSTRAP' => 'false', 'HOME' => dir }
-        _, error, status = Open3.capture3(env, RbConfig.ruby, "-rlegion/extensions/agentic/self/#{component}/client",
-                                          '-e', "abort unless #{check}", chdir: dir)
+        program = "require 'legion/extensions/agentic/self/#{component}/client'\nabort unless #{check}"
+        _, error, status = Open3.capture3(env, RbConfig.ruby, '-e', program, chdir: dir)
         expect(status).to be_success, "#{component} failed: #{error}"
       end
     end
