@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.25
+**Version**: 0.1.26
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -113,6 +113,20 @@ The default limits allow 32 needs with up to 16 ordered method tokens per need a
 chronological events. Each need and event must carry the scope digest supplied by
 Executive. Self requires at least one explicit observation or two independent
 reports of an inferred need. Raw topic wording never enters the scoring calculation.
+
+Callers may supply a separate optional `questions:` Array of system-originated wonder
+proposals. Its rows carry exactly `id`, `kind`, `source`, `explicit`, `evidence_ids`,
+`scope`, `domain`, `focus`, `status`, `priority`, `options`, `clarifying_options` and
+`subject`. The subject carries `kind: 'wonder'`, a canonical UUID `wonder_id`, the
+matching `domain` and up to 64 distinct ASCII `source_trace_ids` of 1–128 bytes.
+Question IDs hash `[scope, 'wonder', wonder_id]`; focus hashes `['wonder', wonder_id]`
+using SHA-256 of `Legion::JSON.dump`. Questions require `kind: 'question'`,
+`source: 'system'`, `explicit: false`, `evidence_ids: []`, `status: 'proposed'` and
+priority in `(0, 1]`. They share the 32-candidate bound with needs, use the same
+scoring and abstention rules, and retain the exact subject on selection with a
+cold reason of `supported_question`. Empty traces leave support unknown. Source
+traces supply no human rating or technical check. Duplicate question roots or
+IDs across inputs are rejected. Ordinary `needs:` still rejects generated rows.
 
 Learning’s `Legion::Extensions::Agentic::Learning::OutcomeListener::Helpers::InitiativeAttempts.replay` matches each
 check to an attempt within this call’s scope. Only a successful check can receive

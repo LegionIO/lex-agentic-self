@@ -250,6 +250,67 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
     expect(choose(needs: [need.merge(options: ['draft'] * 17)])).to include(status: :abstained)
   end
 
+  describe 'typed system questions' do
+    let(:subject) { { kind: 'wonder', wonder_id: '12345678-abcd-4321-8765-123456789abc', domain: 'writing', source_trace_ids: ['trace-1'] } }
+    let(:question) do
+      { id: digest(key: Legion::JSON.dump([scope, 'wonder', subject[:wonder_id]])), scope: scope,
+        kind: 'question', source: 'system', explicit: false, evidence_ids: [], domain: 'writing',
+        focus: digest(key: Legion::JSON.dump(['wonder', subject[:wonder_id]])), status: 'proposed', priority: 0.8,
+        options: need[:options], clarifying_options: ['diagnostic_questions'], subject: subject }
+    end
+
+    it 'uses the same chooser and retains the source without creating testimony or state' do
+      input = { needs: [], questions: [question] }
+      original = Legion::JSON.dump(input)
+      result = choose(**input)
+      expect(result).to include(status: :chosen, reason: :supported_question, subject: subject, evidence_ids: [], outcome_ids: [], approach: 'draft')
+      expect(result[:scores].first).to include(benefit: include(estimate: 0.5, reports: 0), technical: include(attempts: 0))
+      expect(choose(**Legion::JSON.load(original))).to eq(result)
+      expect(Legion::JSON.dump(input)).to eq(original)
+      expect(choose(needs: [], questions: [question.merge(subject: subject.merge(source_trace_ids: []))]))
+        .to include(status: :chosen, reason: :supported_question)
+      expect(choose(needs: [question])).to include(status: :abstained)
+      expect(choose(questions: [])).to eq(choose)
+      %i[generated withdrawn].each do |flag|
+        expect(choose(needs: [need.merge(flag => true)])).to include(status: :abstained)
+        expect(choose(needs: [need.merge(flag => true)], questions: [question])[:need_id]).to eq(question[:id])
+      end
+    end
+
+    it 'rejects malformed origins, identities, bounds and unsupported priorities' do
+      invalid = [{ id: digest(key: 'other') }, { scope: digest(key: 'other') }, { focus: focus }, { domain: 'another' },
+                 { kind: 'need' }, { source: 'inferred' }, { explicit: true }, { evidence_ids: [digest(key: 'human')] },
+                 { status: 'withdrawn' }, { priority: 0 }, { priority: Float::NAN }, { priority: Float::INFINITY },
+                 { priority: -0.1 }, { priority: 1.1 }, { confidence: 1 }, { 'extra' => true }, { options: [] },
+                 { clarifying_options: ['absent'] }, { subject: subject.merge(extra: true) },
+                 { subject: subject.merge(wonder_id: subject[:wonder_id].upcase) },
+                 { subject: subject.merge(kind: 'need') }, { subject: subject.merge(domain: 'another') }]
+      [nil, ['same'] * 2, [''], [' '], ['é'], ['a' * 129], Array.new(65) { |i| "trace-#{i}" }].each do |traces|
+        invalid << { subject: subject.merge(source_trace_ids: traces) }
+      end
+      invalid.each do |fields|
+        expect(choose(needs: [], questions: [question.merge(fields)])).to include(status: :abstained)
+      end
+      expect(choose(needs: [], questions: [need])).to include(status: :abstained)
+      expect(choose(needs: [], questions: nil)).to include(reason: :invalid_input)
+      expect(choose(needs: [need], questions: [question] * 32)).to include(reason: :invalid_input)
+      expect(choose(needs: [], questions: [question, question.merge(id: digest(key: 'duplicate root'))])).to include(reason: :invalid_input)
+      expect(choose(needs: [need.merge(id: question[:id])], questions: [question])).to include(reason: :invalid_input)
+      expect(choose(needs: [], questions: [question], domain: 'another')).to include(status: :abstained)
+    end
+
+    it 'preserves existing replay, refusal and unanswered clarification rules' do
+      trial = attempt(approach: 'draft', focus: question[:focus])
+      input = { needs: [], questions: [question.merge(options: ['draft'], clarifying_options: ['draft'])] }
+      expect(choose(**input, history: rated(trial: trial, success: false))).to include(status: :abstained, reason: :declined)
+      expect(choose(**input, history: [trial])).to include(status: :abstained, reason: :awaiting_feedback)
+      expect(choose(**input, history: [trial.merge(need_id: question[:id])])).to include(status: :abstained)
+      expect(choose(**input, history: rated(trial: trial))).to include(status: :chosen, reason: :human_benefit, evidence_ids: [], subject: subject)
+      expect(choose(**input, history: [trial, grade(trial: trial, kind: 'check')]))
+        .to include(status: :abstained, reason: :awaiting_feedback)
+    end
+  end
+
   describe 'measured consistency of prior human judgments' do
     let(:open_need) { need.merge(options: %w[draft diagnostic_questions], clarifying_options: ['diagnostic_questions']) }
     let(:mixed) { [true, false, true, false, true] }

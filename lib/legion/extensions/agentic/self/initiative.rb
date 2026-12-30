@@ -20,11 +20,14 @@ module Legion
       module Self
         # Executive supplies unresolved needs, allowed approaches and a bounded
         # chronological history. This returns a proposal and has no side effects.
-        def self.choose_initiative(agent_id:, identity:, generation:, needs:, history: [], domain: nil, imprint: nil, **)
+        # Keep the established explicit keywords when adding the independent question input.
+        # rubocop:disable Metrics/ParameterLists
+        def self.choose_initiative(agent_id:, identity:, generation:, needs:, history: [], domain: nil, imprint: nil, questions: [], **)
           Legion::Extensions::Agentic::Self::Initiative.new(
             agent_id: agent_id, identity: identity, generation: generation
-          ).choose(needs: needs, history: history, domain: domain, imprint: imprint)
+          ).choose(needs: needs, history: history, domain: domain, imprint: imprint, questions: questions)
         end
+        # rubocop:enable Metrics/ParameterLists
 
         # GAIA supplies the unresolved decisions that survived its consent,
         # relevance and reference checks for this exact relationship.
@@ -39,6 +42,9 @@ module Legion
 
           DIGEST = /\A[0-9a-f]{64}\z/
           LABEL = /\A[a-z][a-z0-9_.-]{0,63}\z/
+          QUESTION_FIELDS = %i[id kind source explicit evidence_ids scope domain focus status priority options clarifying_options subject].freeze
+          SUBJECT_FIELDS = %i[kind wonder_id domain source_trace_ids].freeze
+          UUID = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/
           EXCLUDED = %i[revoked resolved temporary replayed incognito withdrawn quoted generated internal].freeze
 
           def initialize(agent_id:, identity:, generation:, **)
@@ -48,18 +54,24 @@ module Legion
             @scope = Digest::SHA256.hexdigest(Legion::JSON.dump(@owner.values))
           end
 
-          def choose(needs:, history:, domain: nil, imprint: nil, **)
+          def choose(needs:, history:, domain: nil, imprint: nil, questions: [], **)
             return abstain(:invalid_scope) unless @scope && (domain.nil? || token?(domain))
 
             limits = Legion::Extensions::Agentic::Self.settings[:initiative]
             Legion::Extensions::Agentic::Self::Helpers::Validation.initiative!(values: limits)
-            return abstain(:invalid_input) unless bounded?(needs, limits[:max_needs]) && bounded?(history, limits[:max_history])
+            unless bounded?(needs, limits[:max_needs]) && bounded?(questions, limits[:max_needs]) &&
+                   needs.size + questions.size <= limits[:max_needs] && bounded?(history, limits[:max_history])
+              return abstain(:invalid_input)
+            end
+            return abstain(:invalid_input) unless unique_questions?(needs, questions)
+
+            questions = questions.select { |question| eligible_question?(question, domain, limits) }
 
             attempts = Legion::Extensions::Agentic::Learning::OutcomeListener::Helpers::InitiativeAttempts.replay(
               scope: @scope, history: history, agent_id: @owner[:agent_id], identity: @owner[:identity], generation: @owner[:generation]
             )
             uncertainty = Legion::Extensions::Coldstart::Helpers::Imprint.initiative_uncertainty(imprint: imprint)
-            candidates = untried_needs(needs, domain, attempts, limits)
+            candidates = untried_needs(needs, questions, domain, attempts, limits)
             scores = candidates.flat_map { |need| score_options(need, attempts, uncertainty, limits) }
             log.debug do
               "action=choose_initiative needs=#{needs.size} eligible=#{candidates.size} history=#{history.size} " \
@@ -183,9 +195,9 @@ module Legion
             pattern[:consistency] > best[:pattern][:consistency]
           end
 
-          def untried_needs(needs, domain, attempts, limits)
+          def untried_needs(needs, questions, domain, attempts, limits)
             tried = attempts.map { |trial| trial[:need_id] }
-            groups = needs.select { |need| eligible?(need, domain, limits) }.group_by { |need| need[:id] }
+            groups = (needs.select { |need| eligible?(need, domain, limits) } + questions).group_by { |need| need[:id] }
             groups.filter_map do |id, entries|
               entries.first if !tried.include?(id) && entries.uniq.one?
             end
@@ -224,6 +236,40 @@ module Legion
             options = need[:options]
             clarifiers = need.fetch(:clarifying_options, [])
             valid_options?(options, clarifiers, limits)
+          end
+
+          def unique_questions?(needs, questions)
+            ids = (needs + questions).grep(Hash).map { |row| row[:id] }
+            roots = questions.grep(Hash).filter_map { |row| row[:subject][:wonder_id] if row[:subject].is_a?(Hash) }
+            questions.grep(Hash).none? { |row| ids.count(row[:id]) > 1 } && roots.uniq.size == roots.size
+          end
+
+          def eligible_question?(question, domain, limits)
+            return false unless scoped?(question) && question.keys.size == QUESTION_FIELDS.size && (QUESTION_FIELDS - question.keys).empty?
+            return false unless question.values_at(:kind, :source, :explicit, :evidence_ids, :status) == ['question', 'system', false, [], 'proposed']
+            return false if domain && question[:domain] != domain
+            return false unless token?(question[:domain]) && digest?(question[:focus])
+            return false unless Legion::Extensions::Agentic::Self::SnapshotFields.unit?(value: question[:priority]) && question[:priority].positive?
+            return false unless valid_options?(question[:options], question[:clarifying_options], limits)
+
+            valid_question_subject?(question)
+          end
+
+          def valid_question_subject?(question)
+            subject = question[:subject]
+            return false unless subject.is_a?(Hash) && subject.keys.size == SUBJECT_FIELDS.size && (SUBJECT_FIELDS - subject.keys).empty?
+            return false unless subject[:kind] == 'wonder' && subject[:domain] == question[:domain]
+            return false unless subject[:wonder_id].is_a?(String) && subject[:wonder_id].ascii_only? && UUID.match?(subject[:wonder_id])
+
+            return false unless valid_trace_ids?(subject[:source_trace_ids])
+
+            question[:id] == Digest::SHA256.hexdigest(Legion::JSON.dump([@scope, 'wonder', subject[:wonder_id]])) &&
+              question[:focus] == Digest::SHA256.hexdigest(Legion::JSON.dump(['wonder', subject[:wonder_id]]))
+          end
+
+          def valid_trace_ids?(traces)
+            bounded?(traces, 64) && traces.uniq.size == traces.size &&
+              traces.all? { |id| id.is_a?(String) && id.ascii_only? && id.bytesize.between?(1, 128) && !id.strip.empty? }
           end
 
           def valid_options?(options, clarifiers, limits)
@@ -317,15 +363,17 @@ module Legion
                      elsif alternatives.any? { |row| row[:technical][:attempts].positive? }
                        :verified_competence
                      else
-                       :supported_need
+                       need[:kind] == 'question' ? :supported_question : :supported_need
                      end
             log.info do
               "action=choose_initiative status=chosen reason=#{reason} score=#{best[:score]} alternatives=#{alternatives.size} " \
                 "evidence=#{need[:evidence_ids].size} reports=#{best[:benefit][:reports]} checks=#{best[:technical][:attempts]}"
             end
-            { status: :chosen, scope: @scope, reason: reason, need_id: need[:id], domain: need[:domain], focus: need[:focus],
+            result = { status: :chosen, scope: @scope, reason: reason, need_id: need[:id], domain: need[:domain], focus: need[:focus],
               approach: best[:approach], evidence_ids: need[:evidence_ids].uniq,
               outcome_ids: alternatives.flat_map { |row| row[:outcome_ids] }.uniq, scores: scores }
+            result[:subject] = need[:subject] if need[:kind] == 'question'
+            result
           end
 
           def abstain(reason, scores = [])

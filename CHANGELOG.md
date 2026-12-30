@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.26] - 2026-12-30
+
+### Added
+- Accept scoped system questions through the existing initiative chooser's optional `questions:` input, retaining typed wonder subjects without human evidence. Existing human need admission and scoring remain unchanged.
+
 ## [0.1.25] - 2026-12-27
 
 ### Maintenance
