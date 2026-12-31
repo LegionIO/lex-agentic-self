@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.27
+**Version**: 0.1.28
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -333,6 +333,12 @@ A provider-supplied expiry takes precedence over `token_ttl`, which defaults to
 3,600 seconds when the provider omits the expiry. `token_refresh_buffer` defaults
 to 300 seconds. Set it to zero to refresh only after expiry.
 
+Identity credentials retain the logical KV v2 address
+`secret/data/legion/workers/{worker_id}/entra` on the existing `secret` mount.
+The selected native Crypt session supplies the cluster and Vault namespace.
+Store, read and delete use that same address, independently of `crypt.vault.kv_path`;
+rejected deletion returns `false`. No credentials are migrated or copied.
+
 Both timers default to off. In `extensions.agentic.self.identity.entra`, set
 `rotation_enabled` to `true` to schedule credential refresh or
 `orphan_check_enabled` to `true` to schedule orphan checks. Each switch
@@ -365,7 +371,7 @@ setting and restart the host.
 
 ## Dependencies
 
-The gem requires `legion-cache`, `legion-crypt`, `legion-data >= 1.11.12`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service.
+The gem requires `legion-cache`, `legion-crypt >= 1.6.2`, `legion-data >= 1.11.12`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service.
 
 Initiative selection uses `lex-agentic-affect`, `lex-agentic-learning`,
 `lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.8

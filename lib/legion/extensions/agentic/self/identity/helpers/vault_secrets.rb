@@ -15,17 +15,17 @@ module Legion
             # Secrets are stored in Vault KV v2 under a well-known path:
             #   secret/data/legion/workers/{worker_id}/entra
             #
+            # This is a logical address on the existing secret mount, not a path
+            # relative to Crypt's configured KV mount. The selected native session
+            # owns the cluster and namespace for all operations.
             # Legion uses legion-crypt for Vault access. If Vault is not connected,
             # methods return nil/false gracefully.
             # Report only the rescue location because provider messages, causes
             # and backtraces can carry private request data.
             module VaultSecrets
               extend Legion::Logging::Helper
-              extend Legion::Crypt::Helper
 
               VAULT_PATH_PREFIX = 'secret/data/legion/workers'
-
-              def self.vault_namespace = VAULT_PATH_PREFIX
 
               def self.secret_path(worker_id)
                 "#{VAULT_PATH_PREFIX}/#{worker_id}/entra"
@@ -39,7 +39,9 @@ module Legion
                 data = { client_secret: client_secret }
                 data[:entra_app_id] = entra_app_id if entra_app_id
 
-                vault_write("#{worker_id}/entra", **data)
+                cluster = Legion::Crypt.selected_connected_cluster_name
+                client = Legion::Crypt.vault_client(cluster)
+                client.logical_write(path: secret_path(worker_id), data: { data: data })
                 log.info "[identity:vault] stored Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
@@ -57,8 +59,7 @@ module Legion
                 return nil unless vault_available?
 
                 path = secret_path(worker_id)
-                result = Legion::Crypt.read(path)
-                entry = result&.dig(:data, :data) || result&.dig(:data)
+                entry = Legion::Crypt.read(path, cluster_name: Legion::Crypt.selected_connected_cluster_name)
                 log.debug { "action=read_client_secret found=#{!entry.nil?}" }
                 entry
               rescue StandardError => e
@@ -76,7 +77,9 @@ module Legion
                 return false unless vault_available?
 
                 path = secret_path(worker_id)
-                Legion::Crypt.delete(path)
+                result = Legion::Crypt.delete(path, cluster_name: Legion::Crypt.selected_connected_cluster_name)
+                return false unless result[:success] == true
+
                 log.info "[identity:vault] deleted Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e

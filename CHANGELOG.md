@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.28] - 2026-12-31
+
+### Fixed
+- Preserve the existing absolute worker credential address through native Crypt logical writes, reads and deletion. Read native unwrapped data and report rejected deletion as false. Requires published legion-crypt 1.6.2.
+
 ## [0.1.27] - 2026-12-31
 
 ### Fixed
