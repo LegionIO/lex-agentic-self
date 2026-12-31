@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.28
+**Version**: 0.1.29
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -182,8 +182,13 @@ The result contains `status: :selected` and one fact ID, or `status: :abstained`
 and a reason. Self keeps no text and sends no messages. The host owns the
 question, delivery, review and any subsequent action. Set
 `extensions.agentic.self.initiative.clarifications_enabled` to `false` to
-disable these selections. The default is `true`. Disabling Coldstart or
-ending the active imprint also stops selection.
+disable these selections. The Self default is `true`. Selection independently requires
+`extensions.coldstart.enabled` to be exactly `true`. Published Coldstart 0.1.7
+provides the required imprint APIs but leaves that setting unset: enable it through
+the normal native configuration when clarification is wanted. Missing, `false` and
+nonboolean values keep selection disabled, and ending the active imprint stops it.
+Passing `enabled:` to the chooser cannot override the native setting. Self resolves Coldstart
+from the declared gem dependency; development no longer selects a sibling checkout.
 
 ### Selecting a dream check
 
@@ -374,7 +379,7 @@ setting and restart the host.
 The gem requires `legion-cache`, `legion-crypt >= 1.6.2`, `legion-data >= 1.11.12`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service.
 
 Initiative selection uses `lex-agentic-affect`, `lex-agentic-learning`,
-`lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.8
+`lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.7
 reads `extensions.coldstart` to determine how many accepted observations count toward imprint.
 
 ## Installation

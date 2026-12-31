@@ -3,6 +3,10 @@
 require 'legion/extensions/agentic/self/initiative'
 
 RSpec.describe Legion::Extensions::Agentic::Self, '.choose_clarification' do
+  around do |example|
+    Legion::Settings.with_overlay(extensions: { coldstart: { enabled: true } }) { example.run }
+  end
+
   let(:owner) { { agent_id: 'partner-agent', identity: 'a' * 64, generation: 'b' * 64 } }
   let(:imprint) { { observations_count: 1, active: true } }
   let(:hypothesis) do
@@ -66,8 +70,16 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_clarification' do
   end
 
   it 'respects live opt-outs and stricter capacity and support settings' do
-    Legion::Settings.with_overlay(extensions: { coldstart: { enabled: false } }) do
-      expect(choose(enabled: true)).to include(reason: :disabled)
+    Legion::Settings.with_overlay(extensions: { coldstart: nil }) do
+      Legion::Settings.with_overlay(extensions: { coldstart: {} }) do
+        expect(Legion::Extensions::Coldstart.settings).not_to have_key(:enabled)
+        expect(choose(enabled: true)).to include(reason: :disabled)
+      end
+    end
+    [nil, false, 'true', 1].each do |enabled|
+      Legion::Settings.with_overlay(extensions: { coldstart: { enabled: enabled } }) do
+        expect(choose(enabled: true)).to include(reason: :disabled)
+      end
     end
     Legion::Settings.with_overlay(extensions: { agentic: { self: { initiative: { clarifications_enabled: false } } } }) do
       expect(choose(clarifications_enabled: true)).to include(reason: :disabled)

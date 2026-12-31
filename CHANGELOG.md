@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.29] - 2026-12-31
+
+### Fixed
+- Support the published Coldstart 0.1.7 imprint APIs without requiring its later bootstrap release. Remove its unnecessary CI/security companion and local Gemfile path substitution. Clarification still requires the native Coldstart enabled setting to be exactly true; missing, false and nonboolean values remain disabled.
+
 ## [0.1.28] - 2026-12-31
 
 ### Fixed
