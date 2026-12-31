@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.31] - 2026-12-31
+
+### Fixed
+- Use published LLM 0.16.41's canonical one-shot chat API with the existing system, service identity, disabled tool/debate controls and completed-response checks. Keep readiness failures visible and reject a missing message before a builder or inference call.
+- Verify all five enrichment requests through the real native request builder and executor construction with synthetic responses, without provider execution. Retain native Data 1.11.24 model binding and its explicit publication prerequisite.
+
 ## [0.1.30] - 2026-12-31
 
 ### Changed

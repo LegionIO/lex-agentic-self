@@ -46,7 +46,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
   end
 
   describe '.available?' do
-    it 'uses the native helper for service status and one-shot chat' do
+    it 'retains native helper interfaces and reports the actual service status' do
       expect(described_class.method(:llm_connected?).owner).to be(Legion::LLM::Helper)
       expect(described_class.method(:llm_chat).owner).to be(Legion::LLM::Helper)
       expect(described_class.available?).to be(true)

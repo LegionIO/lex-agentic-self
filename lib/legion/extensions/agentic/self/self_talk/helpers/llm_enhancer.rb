@@ -32,7 +32,7 @@ module Legion
               extend self
 
               def available?(**)
-                connected = llm_connected?
+                connected = Legion::LLM.started?
                 log.debug { 'action=inference status=skipped reason=not_connected' } unless connected
                 connected
               end
@@ -46,7 +46,8 @@ module Legion
                             "system_bytes=#{Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize} " \
                             "prior_turns=#{prior_turns.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                response = llm_chat(message: prompt, **request_options(operation: :generate_turn))
+                # rubocop:disable-next Legion/HelperMigration/DirectLlm -- Published 0.16.41 helper cannot preserve these request controls.
+                response = Legion::LLM.chat(message: prompt, **request_options(operation: :generate_turn))
                 elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
                 unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
                   log.warn { "action=generate_turn status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }
@@ -71,7 +72,8 @@ module Legion
                             "system_bytes=#{Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize} " \
                             "turns=#{turns.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                response = llm_chat(message: prompt, **request_options(operation: :summarize_dialogue))
+                # rubocop:disable-next Legion/HelperMigration/DirectLlm -- Published 0.16.41 helper cannot preserve these request controls.
+                response = Legion::LLM.chat(message: prompt, **request_options(operation: :summarize_dialogue))
                 elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
                 unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
                   log.warn { "action=summarize_dialogue status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }

@@ -7,6 +7,67 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
     )
   end
 
+  describe 'native one-shot request boundary' do
+    it 'preserves all five controlled requests through the real request builder before executor dispatch' do
+      talk = Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
+      responses = [
+        reply(content: 'A synthetic observation.'),
+        reply(content: 'EMOTION: A synthetic observation.'),
+        reply(content: 'REFLECTION: A synthetic reflection.'),
+        reply(content: "POSITION: support\nCONTENT: A synthetic turn."),
+        reply(content: "RECOMMENDATION: abstain\nSUMMARY: A synthetic summary.")
+      ]
+      requests = []
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect(Legion::LLM).not_to receive(:start)
+      expect(Legion::LLM::Inference::Executor).to receive(:new).exactly(5).times.and_wrap_original do |original, request|
+        executor = original.call(request)
+        expect(executor.request).to equal(request)
+        expect(executor).to receive(:call).once.and_return(responses.fetch(requests.size))
+        requests << request
+        executor
+      end
+
+      # Native routing admission uses a disposable configured model. Execution
+      # is intercepted on the actual executor before routing or provider work.
+      Legion::Settings.with_overlay(llm: { default_model: 'synthetic-local-model' }) do
+        expect(described_class.enhance(prompt: 'Reflect')).to eq('A synthetic observation.')
+        expect(described_class.enhance_reflection(monitors_data: [], health_scores: {}))
+          .to eq(observations: { emotional_stability: 'A synthetic observation.' })
+        expect(described_class.reflect_on_dream(dream_results: { evidence: { questions: ['What changed?'] } }))
+          .to eq(reflection: 'A synthetic reflection.')
+        expect(talk.generate_turn(voice_type: :analyst, topic: 'Review', prior_turns: []))
+          .to eq(content: 'A synthetic turn.', position: :support)
+        expect(talk.summarize_dialogue(topic: 'Review', turns: []))
+          .to eq(recommendation: :abstain, summary: 'A synthetic summary.')
+      end
+
+      expected = [
+        [described_class::SYSTEM_PROMPT, :reflection, 'reflection'],
+        [described_class::SYSTEM_PROMPT, :reflection, 'reflection'],
+        [described_class::DREAM_PROMPT, :reflection, 'dream_reflection'],
+        [talk::SYSTEM_PROMPT, :self_talk, 'self_talk'],
+        [talk::SYSTEM_PROMPT, :self_talk, 'self_talk']
+      ]
+      requests.zip(expected).each do |request, (system, mode, phase)|
+        expect(request).to be_a(Legion::LLM::Inference::Request)
+        expect(request.messages.size).to eq(1)
+        expect(request.messages.first).to be_a(Legion::Extensions::Llm::Canonical::Message)
+        expect(request.messages.first.role).to eq(:user)
+        expect(request.system).to eq(system)
+        expect(request.tools).to eq([])
+        expect(request.tool_choice).to eq(mode: :none)
+        expect(request.extra).to include(debate: false)
+        expect(request.caller).to include(
+          extension: 'lex-agentic-self', mode: mode, phase: phase,
+          requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
+        )
+        expect(request.caller[:client]).to eq("lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}")
+        expect(request.caller[:user_agent]).to eq(request.caller[:client])
+      end
+    end
+  end
+
   describe 'completed response validation' do
     before { allow(Legion::LLM).to receive(:started?).and_return(true) }
 
@@ -79,7 +140,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       expect { described_class.enhance(prompt: prompt) }.to raise_error(IOError, 'provider failed')
     end
 
-    it 'keeps a missing message with the native helper without logging a provider attempt' do
+    it 'rejects a missing one-shot message without logging a provider attempt' do
       allow(Legion::LLM).to receive(:started?).and_return(true)
       expect(described_class.log).not_to receive(:unknown)
       expect(Legion::LLM).not_to receive(:chat)
