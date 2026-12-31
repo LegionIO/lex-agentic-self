@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.32] - 2026-12-31
+
+### Fixed
+- Restore the prior native LLM helper APIs and declared requirement after identifying that published 0.16.41 carries no-tools fields without enforcing them in its native tool loop. The earlier request-carriage checks do not establish execution safety or released-core compatibility.
+- Preserve complete response/readiness/refusal coverage and require the actual native tools-disabled predicate and empty dispatch-tool projection. Keep release qualification tied to the exact tested core artifact; do not treat the numeric floor as proof of enforcement.
+
 ## [0.1.31] - 2026-12-31
 
 ### Fixed

@@ -23,6 +23,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       expect(Legion::LLM::Inference::Executor).to receive(:new).exactly(5).times.and_wrap_original do |original, request|
         executor = original.call(request)
         expect(executor.request).to equal(request)
+        expect(executor.native_dispatch_tools).to eq({})
         expect(executor).to receive(:call).once.and_return(responses.fetch(requests.size))
         requests << request
         executor
@@ -57,6 +58,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
         expect(request.system).to eq(system)
         expect(request.tools).to eq([])
         expect(request.tool_choice).to eq(mode: :none)
+        expect(request.tools_disabled?).to be(true)
         expect(request.extra).to include(debate: false)
         expect(request.caller).to include(
           extension: 'lex-agentic-self', mode: mode, phase: phase,

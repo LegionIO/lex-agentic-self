@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.31
+**Version**: 0.1.32
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -387,7 +387,9 @@ setting and restart the host.
 
 ## Dependencies
 
-The gem requires `legion-cache`, `legion-crypt >= 1.6.2`, `legion-data >= 1.11.24`, `legion-json`, `legion-llm >= 0.16.41`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service. Readiness failures propagate to the caller; an offline service keeps the mechanical dialogue and reflection paths available. Controlled requests retain their system prompt and service identity, explicitly disable tools and debate, and accept only completed assistant text.
+The gem requires `legion-cache`, `legion-crypt >= 1.6.2`, `legion-data >= 1.11.24`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service. Readiness failures propagate to the caller; an offline service keeps the mechanical dialogue and reflection paths available. Controlled requests retain their system prompt and service identity, explicitly disable tools and debate, and accept only completed assistant text.
+
+Published core 0.16.41 carries the no-tools request fields but lacks the corresponding native injection/execution guard. It cannot qualify this enrichment contract. Self retains its prior native helper API and declared LLM floor; the floor alone does not prove enforcement. A qualified core artifact and final released-dependency checks remain release prerequisites.
 
 Local fingerprint persistence requires native no-argument named-model binding across store shutdown/reopen. Data 1.11.23 requires a database argument and cannot provide that binding contract. The Data 1.11.24 publication requirement remains explicit; a consumer test using its pending source does not establish a released-only installation.
 

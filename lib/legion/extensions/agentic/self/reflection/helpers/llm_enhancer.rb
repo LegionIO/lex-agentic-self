@@ -45,7 +45,7 @@ module Legion
               extend self
 
               def available?(**)
-                connected = Legion::LLM.started?
+                connected = llm_connected?
                 log.debug { 'action=inference status=skipped reason=not_connected' } unless connected
                 connected
               end
@@ -53,16 +53,13 @@ module Legion
               def enhance(prompt:, phase: 'reflection', **)
                 return unless available?
 
-                raise ArgumentError, 'message is required' if prompt.nil?
-
                 unless prompt.nil?
                   input_bytes = prompt.is_a?(String) ? prompt.bytesize : :unknown
                   log.unknown "action=gaia_llm_call source=lex-agentic-self operation=enhance api=chat input_bytes=#{input_bytes} " \
                               "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize}"
                 end
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                # rubocop:disable-next Legion/HelperMigration/DirectLlm -- Published 0.16.41 helper cannot preserve these request controls.
-                response = Legion::LLM.chat(
+                response = llm_chat(
                   message: prompt,
                   system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT,
                   **request_options(phase: phase)
@@ -82,8 +79,7 @@ module Legion
                             "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize} " \
                             "monitors=#{Array(monitors_data).size} health_scores=#{health_scores.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                # rubocop:disable-next Legion/HelperMigration/DirectLlm -- Published 0.16.41 helper cannot preserve these request controls.
-                response = Legion::LLM.chat(
+                response = llm_chat(
                   message: prompt,
                   system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT,
                   **request_options(phase: 'reflection')
@@ -110,8 +106,7 @@ module Legion
                             "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::DREAM_PROMPT.bytesize} " \
                             "admitted=#{evidence.values.sum(&:size)}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                # rubocop:disable-next Legion/HelperMigration/DirectLlm -- Published 0.16.41 helper cannot preserve these request controls.
-                response = Legion::LLM.chat(
+                response = llm_chat(
                   message: prompt,
                   system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::DREAM_PROMPT,
                   **request_options(phase: 'dream_reflection')
