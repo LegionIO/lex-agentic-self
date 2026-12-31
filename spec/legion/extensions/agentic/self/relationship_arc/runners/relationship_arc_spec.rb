@@ -26,6 +26,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Runners::Rela
       expect(result[:success]).to be false
     end
 
+    it 'propagates a broken narrative client through the public milestone operation' do
+      allow(host).to receive(:resolve_narrative_identity).and_return(Object.new)
+      expect { host.record_milestone(agent_id: 'example', type: :first_interaction, description: 'example', significance: 0.8) }
+        .to raise_error(NoMethodError)
+    end
+
     it 'calls NarrativeIdentity record_episode when available' do
       narrator = double('narrator')
       allow(host).to receive(:resolve_narrative_identity).and_return(narrator)

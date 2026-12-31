@@ -38,6 +38,13 @@ RSpec.describe Legion::Extensions::Agentic::Self::NarrativeIdentity::Runners::Na
       result = record
       expect(engine.episodes.key?(result[:episode][:id])).to be true
     end
+
+    it 'propagates an engine programming failure instead of reporting an operational fallback' do
+      [NoMethodError, TypeError].each do |failure|
+        allow(engine).to receive(:add_episode).and_raise(failure, 'invalid engine operation')
+        expect { record }.to raise_error(failure, 'invalid engine operation')
+      end
+    end
     it 'sanitizes private engine failures before native exception publication' do
       marker = 'sensitive narrative fixture'
       failing_engine = double('engine')

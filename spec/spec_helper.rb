@@ -30,6 +30,9 @@ module Legion
     module Actors
       class Every
         include Helpers::Lex
+
+        # Native Timed#cancel returns nil when no timer has been initialized.
+        def cancel(**) = nil
       end
 
       class Once

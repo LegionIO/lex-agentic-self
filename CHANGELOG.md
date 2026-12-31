@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.27] - 2026-12-31
+
+### Fixed
+- Store identity secrets through the native crypt owner at the existing absolute path, load declared dependencies directly, and accept additive helper keyword context.
+- Propagate programming failures through identity secrets and narrative operations while retaining sanitized operational failure reports and supported validation responses.
+- Use the native identity timer cancellation lifecycle without masking an unavailable required method.
+
 ## [0.1.26] - 2026-12-30
 
 ### Added

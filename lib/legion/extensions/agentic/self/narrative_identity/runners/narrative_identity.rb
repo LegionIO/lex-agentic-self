@@ -150,6 +150,8 @@ module Legion
               private
 
               def narrative_failure(error:, operation:)
+                raise error if error.is_a?(NameError) || error.is_a?(TypeError)
+
                 sanitized = RuntimeError.new("Narrative operation failed (#{error.class.name})")
                 sanitized.set_backtrace(["#{File.basename(__FILE__)}:#{operation}:in '#{operation}'"])
                 handle_exception(sanitized, level: :warn, operation: operation, source_class: error.class.name)

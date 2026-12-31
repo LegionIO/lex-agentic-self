@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.26
+**Version**: 0.1.27
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules

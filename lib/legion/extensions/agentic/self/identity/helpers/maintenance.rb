@@ -31,7 +31,7 @@ module Legion
               # case the operator disabled a timer that is already running.
               def initialize(**)
                 super
-                cancel if !enabled? && respond_to?(:cancel)
+                cancel unless enabled?
               end
 
               def manual(**)

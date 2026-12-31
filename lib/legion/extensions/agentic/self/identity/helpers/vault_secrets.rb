@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/crypt'
+require 'legion/settings'
 
 module Legion
   module Extensions
@@ -19,8 +21,11 @@ module Legion
             # and backtraces can carry private request data.
             module VaultSecrets
               extend Legion::Logging::Helper
+              extend Legion::Crypt::Helper
 
               VAULT_PATH_PREFIX = 'secret/data/legion/workers'
+
+              def self.vault_namespace = VAULT_PATH_PREFIX
 
               def self.secret_path(worker_id)
                 "#{VAULT_PATH_PREFIX}/#{worker_id}/entra"
@@ -28,17 +33,18 @@ module Legion
 
               # Store Entra app client_secret in Vault.
               # Returns true on success, false if Vault is unavailable.
-              def self.store_client_secret(worker_id:, client_secret:, entra_app_id: nil)
+              def self.store_client_secret(worker_id:, client_secret:, entra_app_id: nil, **)
                 return false unless vault_available?
 
-                path = secret_path(worker_id)
                 data = { client_secret: client_secret }
                 data[:entra_app_id] = entra_app_id if entra_app_id
 
-                vault_write(path, data)
+                vault_write("#{worker_id}/entra", **data)
                 log.info "[identity:vault] stored Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
+                raise if e.is_a?(NameError) || e.is_a?(TypeError)
+
                 error = RuntimeError.new("Identity secret storage failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :store_client_secret, source_class: e.class.name)
@@ -47,7 +53,7 @@ module Legion
 
               # Read Entra app client_secret from Vault.
               # Returns the secret hash on success, nil if unavailable or not found.
-              def self.read_client_secret(worker_id:)
+              def self.read_client_secret(worker_id:, **)
                 return nil unless vault_available?
 
                 path = secret_path(worker_id)
@@ -56,6 +62,8 @@ module Legion
                 log.debug { "action=read_client_secret found=#{!entry.nil?}" }
                 entry
               rescue StandardError => e
+                raise if e.is_a?(NameError) || e.is_a?(TypeError)
+
                 error = RuntimeError.new("Identity secret read failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :read_client_secret, source_class: e.class.name)
@@ -64,7 +72,7 @@ module Legion
 
               # Delete Entra app credentials from Vault (used during worker termination).
               # Returns true on success, false if Vault is unavailable.
-              def self.delete_client_secret(worker_id:)
+              def self.delete_client_secret(worker_id:, **)
                 return false unless vault_available?
 
                 path = secret_path(worker_id)
@@ -72,17 +80,19 @@ module Legion
                 log.info "[identity:vault] deleted Entra credentials for worker=#{worker_id}"
                 true
               rescue StandardError => e
+                raise if e.is_a?(NameError) || e.is_a?(TypeError)
+
                 error = RuntimeError.new("Identity secret deletion failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :delete_client_secret, source_class: e.class.name)
                 false
               end
 
-              def self.vault_available?
-                defined?(Legion::Crypt) &&
-                  defined?(Legion::Settings) &&
-                  Legion::Settings[:crypt][:vault][:connected] == true
+              def self.vault_available?(**)
+                Legion::Settings[:crypt][:vault][:connected] == true
               rescue StandardError => e
+                raise if e.is_a?(NameError) || e.is_a?(TypeError)
+
                 error = RuntimeError.new("Identity provider availability check failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :vault_available?, source_class: e.class.name)

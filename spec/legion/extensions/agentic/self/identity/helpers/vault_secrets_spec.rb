@@ -3,9 +3,29 @@
 require 'legion/extensions/agentic/self/identity/helpers/vault_secrets'
 
 RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets do
+  it 'writes the existing absolute secret path through the native owner with additive context' do
+    Legion::Settings.with_overlay(crypt: { vault: { connected: true } }) do
+      expect(Legion::Crypt).to receive(:write).with('secret/data/legion/workers/example/entra', client_secret: 'fixture', entra_app_id: 'example-app')
+      expect(described_class.store_client_secret(worker_id: 'example', client_secret: 'fixture', entra_app_id: 'example-app', task_id: 1)).to be(true)
+    end
+  end
+
   {
     store_client_secret: false, read_client_secret: nil, delete_client_secret: false, vault_available?: false
   }.each do |operation, fallback|
+    it "propagates programming failures from #{operation}" do
+      if operation == :vault_available?
+        Legion::Settings.with_overlay(crypt: { vault: Object.new }) do
+          expect { described_class.vault_available? }.to raise_error(NoMethodError)
+        end
+      else
+        allow(described_class).to receive(:vault_available?).and_raise(NoMethodError, 'missing operation')
+        args = { worker_id: 'example' }
+        args[:client_secret] = 'example' if operation == :store_client_secret
+        expect { described_class.public_send(operation, **args) }.to raise_error(NoMethodError, 'missing operation')
+      end
+    end
+
     it "preserves the #{operation} fallback and excludes private exception details" do
       failure = IOError.new('sensitive fixture')
       failure.set_backtrace(['sensitive fixture'])
