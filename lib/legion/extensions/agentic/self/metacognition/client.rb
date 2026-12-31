@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/logging'
 require 'legion/extensions/agentic/self/metacognition/helpers/constants'
 require 'legion/extensions/agentic/self/metacognition/helpers/self_model'
 require 'legion/extensions/agentic/self/metacognition/helpers/snapshot_store'

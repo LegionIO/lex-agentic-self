@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/fingerprint/helpers/fingerprint_engine'
+
 require 'legion/logging'
 
 module Legion
@@ -94,20 +96,7 @@ module Legion
                 { erased: true, identity: identity }
               end
 
-              def tracked_partners
-                log.debug { "action=tracked_partners partitions=#{fingerprint_registry.size}" }
-                fingerprint_registry.keys.compact
-              end
-
-              private
-
-              def engine_for(partner_identity)
-                fingerprint_registry[partner_identity] ||= Helpers::FingerprintEngine.new
-              end
-
-              def fingerprint_registry
-                @fingerprint_registry ||= {}
-              end
+              include Legion::Extensions::Agentic::Self::Fingerprint::Helpers::PartnerRegistry
             end
           end
         end

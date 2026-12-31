@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/json/helper'
+
+require 'legion/logging'
 
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'digest/sha2'
@@ -30,6 +32,7 @@ module Legion
         # Owned by the caller for one agent and authenticated partner. Storage,
         # replay protection and lifecycle barriers belong to the host.
         class Session
+          include Legion::JSON::Helper
           include Legion::Logging::Helper
 
           SCHEMA_VERSION = 1
@@ -39,7 +42,7 @@ module Legion
             valid = scope.all? { |id| id.is_a?(String) && id.valid_encoding? && !id.strip.empty? }
             raise ArgumentError, 'agent and partner IDs are required' unless valid
 
-            @scope = Digest::SHA256.hexdigest(Legion::JSON.dump(scope)).freeze
+            @scope = Digest::SHA256.hexdigest(json_dump(scope)).freeze
             @identity = identity.dup.freeze
             @lock = Mutex.new
             @fingerprint = new_fingerprint
@@ -112,7 +115,7 @@ module Legion
 
           def snapshot(**)
             @lock.synchronize do
-              { schema_version: SCHEMA_VERSION, scope: @scope.dup,
+              { schema_version: Legion::Extensions::Agentic::Self::Session::SCHEMA_VERSION, scope: @scope.dup,
                 personality: @personality.personality_store.model.snapshot,
                 identity: @fingerprint.snapshot, reflection: @reflection.reflection_store.snapshot }
             end
@@ -120,7 +123,8 @@ module Legion
 
           # Validate a complete replacement before publishing any restored component.
           def restore(snapshot:, **)
-            unless snapshot.is_a?(Hash) && SCHEMA_VERSION.eql?(snapshot[:schema_version]) && snapshot[:scope] == @scope
+            unless snapshot.is_a?(Hash) &&
+                   Legion::Extensions::Agentic::Self::Session::SCHEMA_VERSION.eql?(snapshot[:schema_version]) && snapshot[:scope] == @scope
               raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'self snapshot scope or schema mismatch'
             end
 
@@ -135,11 +139,9 @@ module Legion
               @personality = personality
               @reflection = reflection
             end
-            log.debug { "action=restore status=completed schema=#{SCHEMA_VERSION}" }
+            log.debug { "action=restore status=completed schema=#{Legion::Extensions::Agentic::Self::Session::SCHEMA_VERSION}" }
             true
           end
-
-          private
 
           def new_fingerprint
             Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint.new(

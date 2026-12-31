@@ -4,7 +4,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::NarrativeIdentity::Runners::Na
   let(:engine) { Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::NarrativeEngine.new }
   let(:runner) { Object.new.extend(described_class) }
 
-  def record(content: 'did a thing', type: :achievement, valence: 0.5, sig: 0.6, domain: 'test')
+  def record(content: 'did a thing', type: :achievement, valence: 0.5, sig: 0.6, domain: 'test', **)
     runner.record_episode(
       content:           content,
       episode_type:      type,
@@ -40,7 +40,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::NarrativeIdentity::Runners::Na
     end
 
     it 'propagates an engine programming failure instead of reporting an operational fallback' do
-      [NoMethodError, TypeError].each do |failure|
+      [NoMethodError, TypeError, ArgumentError].each do |failure|
         allow(engine).to receive(:add_episode).and_raise(failure, 'invalid engine operation')
         expect { record }.to raise_error(failure, 'invalid engine operation')
       end

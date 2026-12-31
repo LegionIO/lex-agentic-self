@@ -10,6 +10,8 @@ module Legion
         module DefaultModeNetwork
           module Actor
             class Idle < Legion::Extensions::Actors::Every
+              def remote_invocable? = false
+
               def runner_class
                 Legion::Extensions::Agentic::Self::DefaultModeNetwork::Runners::DefaultModeNetwork
               end

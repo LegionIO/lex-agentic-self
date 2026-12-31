@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.30] - 2026-12-31
+
+### Changed
+- Keep all five timers explicitly local and preserve the reviewed runner operation inventory while moving implementation helpers to their domain owners. Public Ruby helper access no longer relies on private visibility.
+- Preserve positional contracts and accept additive keyword context. Use native JSON/logging helpers and remove stale lint suppressions.
+- Use genuine Self-owned named Data models with native no-argument binding, without passing connections. Preserve legacy identity wire formats and report incomplete per-row saves truthfully, with idempotent retry and no transaction or rollback promise. Requires legion-data 1.11.24.
+
+### Fixed
+- Trace background state changes with bounded native metadata, keep inference-call events, and exclude dialogue/reflection/provider payloads from operational log messages.
+- Propagate unexpected programming errors separately from domain validation and operational failures. Do not claim generated turns for closed/inactive dialogues or observations for unsupported dimensions.
+- Keep token-cache snapshots isolated from caller mutation and handle untagged autobiographical episodes without a numeric/Boolean mismatch.
+
 ## [0.1.29] - 2026-12-31
 
 ### Fixed

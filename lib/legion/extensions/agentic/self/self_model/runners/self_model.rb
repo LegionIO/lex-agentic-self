@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/logging'
 
 require 'legion/extensions/agentic/self/self_model/helpers/self_model'
 
@@ -96,11 +96,7 @@ module Legion
                 { success: true }.merge(model.to_h)
               end
 
-              private
-
-              def model
-                @model ||= Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel.new
-              end
+              include Legion::Extensions::Agentic::Self::SelfModel::Helpers::CapabilityState
             end
           end
         end

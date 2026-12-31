@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/architecture/helpers/architecture_engine'
+
 require 'legion/logging'
 
 module Legion
@@ -10,15 +12,17 @@ module Legion
           module Runners
             module CognitiveArchitecture
               include Legion::Logging::Helper
+
               extend self
 
-              def register_architecture_subsystem(name:, subsystem_type:, health: Helpers::Constants::DEFAULT_HEALTH, **)
+              def register_architecture_subsystem(name:, subsystem_type:,
+                                                  health: Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::DEFAULT_HEALTH, **)
                 log.debug { "[cognitive_architecture] registering subsystem: #{name} (#{subsystem_type})" }
                 subsystem = engine.register_subsystem(name: name, subsystem_type: subsystem_type, health: health)
-                { status: :registered, subsystem: subsystem.to_h }
-              rescue ArgumentError => e
+                { success: true, status: :registered, subsystem: subsystem.to_h }
+              rescue Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError => e
                 handle_exception(e, level: :warn, operation: :register_architecture_subsystem)
-                { status: :error, message: e.message }
+                { success: false, status: :error, message: e.message }
               end
 
               def create_architecture_connection(source_name:, target_name:,
@@ -30,36 +34,36 @@ module Legion
                   connection_type: connection_type,
                   weight:          weight
                 )
-                { status: :created, connection: conn.to_h }
-              rescue ArgumentError => e
+                { success: true, status: :created, connection: conn.to_h }
+              rescue Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError => e
                 handle_exception(e, level: :warn, operation: :create_architecture_connection)
-                { status: :error, message: e.message }
+                { success: false, status: :error, message: e.message }
               end
 
               def activate_architecture_subsystem(name:, **)
                 log.debug { "[cognitive_architecture] activating subsystem: #{name}" }
                 result = engine.activate_subsystem(name: name)
-                { status: :activated, name: result[:name], health: result[:health], subsystem_status: result[:status] }
-              rescue ArgumentError => e
+                { success: true, status: :activated, name: result[:name], health: result[:health], subsystem_status: result[:status] }
+              rescue Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError => e
                 handle_exception(e, level: :warn, operation: :activate_architecture_subsystem)
-                { status: :error, message: e.message }
+                { success: false, status: :error, message: e.message }
               end
 
               def degrade_architecture_subsystem(name:, **)
                 log.debug { "[cognitive_architecture] degrading subsystem: #{name}" }
                 result = engine.degrade_subsystem(name: name)
-                { status: :degraded, name: result[:name], health: result[:health], subsystem_status: result[:status] }
-              rescue ArgumentError => e
+                { success: true, status: :degraded, name: result[:name], health: result[:health], subsystem_status: result[:status] }
+              rescue Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError => e
                 handle_exception(e, level: :warn, operation: :degrade_architecture_subsystem)
-                { status: :error, message: e.message }
+                { success: false, status: :error, message: e.message }
               end
 
               def subsystem_status_report(name:, **)
                 log.debug { "[cognitive_architecture] status report for: #{name}" }
                 engine.subsystem_status(name: name)
-              rescue ArgumentError => e
+              rescue Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError => e
                 handle_exception(e, level: :warn, operation: :subsystem_status_report)
-                { status: :error, message: e.message }
+                { success: false, status: :error, message: e.message }
               end
 
               def bottleneck_report(**)
@@ -94,15 +98,15 @@ module Legion
                   reachable: reachable.map(&:to_h),
                   count:     reachable.size
                 }
-              rescue ArgumentError => e
+              rescue Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError => e
                 handle_exception(e, level: :warn, operation: :downstream_subsystems)
-                { status: :error, message: e.message }
+                { success: false, status: :error, message: e.message }
               end
 
               def update_cognitive_architecture(**)
                 log.debug { '[cognitive_architecture] running decay cycle' }
                 result = engine.decay_all
-                { status: :updated, decayed: result[:decayed] }
+                { success: true, status: :updated, decayed: result[:decayed] }
               end
 
               def cognitive_architecture_stats(**)
@@ -110,18 +114,7 @@ module Legion
                 engine.to_h
               end
 
-              private
-
-              def engine
-                @engine ||= Helpers::ArchitectureEngine.new
-              end
-
-              def label_for_health(health)
-                Helpers::Constants::HEALTH_LABELS.each do |range, label|
-                  return label if range.cover?(health)
-                end
-                :critical
-              end
+              include Legion::Extensions::Agentic::Self::Architecture::Helpers::SubsystemState
             end
           end
         end

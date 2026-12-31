@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/json/helper'
+
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/logging'
 require 'legion/data/helper'
@@ -16,7 +18,16 @@ module Legion
       module Self
         module Identity
           module Helpers
+            module BehavioralState
+              include Legion::Logging::Helper
+
+              def identity_fingerprint
+                @identity_fingerprint ||= Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint.new
+              end
+            end
+
             class Fingerprint
+              include Legion::JSON::Helper
               include Legion::Logging::Helper
               include Legion::Data::Helper
 
@@ -116,14 +127,16 @@ module Legion
                 model = @model.transform_values do |row|
                   row.merge(last_observed: row[:last_observed]&.iso8601(9))
                 end
-                { format: PERSISTENCE_FORMAT, model: model, entropy_history: history_entries }
+                { format: Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint::PERSISTENCE_FORMAT, model: model, entropy_history: history_entries }
               end
 
               def restore(snapshot:, **)
                 Legion::Extensions::Agentic::Self::SnapshotFields.object(value: snapshot)
                 model = Legion::Extensions::Agentic::Self::SnapshotFields.object(value: snapshot[:model])
                 format = snapshot.fetch(:format, 1)
-                raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'unsupported fingerprint format' unless [1, PERSISTENCE_FORMAT].include?(format)
+                unless [1, Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint::PERSISTENCE_FORMAT].include?(format)
+                  raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'unsupported fingerprint format'
+                end
 
                 dimensions = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.to_h do |name|
                   row = Legion::Extensions::Agentic::Self::SnapshotFields.object(value: model[name])
@@ -156,19 +169,33 @@ module Legion
                 end
 
                 require 'legion/extensions/agentic/self/identity/local_models'
-                db = local_data_connection
-                db.transaction(savepoint: true) do
-                  fingerprints = Legion::Data::Model::Local::Identity::Fingerprint.on(database: db)
-                  @model.each do |dimension, values|
-                    fingerprints.insert_conflict(target: :dimension, update: values).insert(values.merge(dimension: dimension.to_s))
-                  end
-                  save_metadata(database: db)
+                names = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.map(&:to_s)
+                stored = Legion::Data::Model::Local::Identity::Fingerprint.read_state(dimensions: names)
+                format, history = persistence_representation(meta: stored[:metadata], row_count: stored[:row_count])
+                dimensions = @model.map do |dimension, values|
+                  variance = format == :legacy ? Math.sqrt(values[:variance]) : values[:variance]
+                  values.merge(dimension: dimension.to_s, variance: variance)
                 end
+                encoded = format == :legacy ? history_entries : history.merge(format: PERSISTENCE_FORMAT, entries: history_entries)
+                metadata = { observation_count: @observation_count, entropy_history: json_dump(encoded) }
+                saved = Legion::Data::Model::Local::Identity::Fingerprint.save_state(
+                  dimensions: dimensions, metadata: metadata, expected_metadata: stored[:metadata]
+                )
+                unless saved
+                  log.warn { 'action=save_identity_state result=not_completed no_rollback=true' }
+                  return false
+                end
+                log.info { "action=save_identity_state dimensions=#{dimensions.size} observations=#{@observation_count} format=#{format}" }
                 true
-              rescue Sequel::Error => e
-                error = Sequel::Error.new('fingerprint write failed')
+              rescue Sequel::Error, IOError, SystemCallError => e
+                error = RuntimeError.new('fingerprint write not completed; partial effects may remain')
                 frames = e.backtrace_locations || caller_locations(0, 8)
                 error.set_backtrace(frames.first(8).map { |frame| "#{File.basename(frame.path)}:#{frame.lineno}:in '#{frame.base_label}'" })
+                handle_exception(error, level: :warn, operation: :identity_fingerprint_save, source_class: e.class.name)
+                false
+              rescue Legion::JSON::ParseError, Legion::Extensions::Agentic::Self::InvalidSnapshot => e
+                error = RuntimeError.new('Identity storage representation is unconfirmed; no save attempted')
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :warn, operation: :identity_fingerprint_save, source_class: e.class.name)
                 false
               end
@@ -177,16 +204,12 @@ module Legion
                 return unless local_available?
 
                 require 'legion/extensions/agentic/self/identity/local_models'
-                db = local_data_connection
-                # Read one consistent pair, then decode outside the adapter's error translation.
                 names = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.map(&:to_s)
-                meta, rows = db.transaction do
-                  [Legion::Data::Model::Local::Identity::Meta.on(database: db).first,
-                   Legion::Data::Model::Local::Identity::Fingerprint.on(database: db).where(dimension: names).all]
-                end
-                state, count = local_state(meta: meta, rows: rows)
+                stored = Legion::Data::Model::Local::Identity::Fingerprint.read_state(dimensions: names)
+                state, count = local_state(meta: stored[:metadata], rows: stored[:dimensions], row_count: stored[:row_count])
                 restore(snapshot: state)
                 @observation_count = count unless count.nil?
+                log.debug { "action=load_identity_state dimensions=#{stored[:dimensions].size} observations=#{@observation_count}" }
                 true
               rescue Sequel::Error => e
                 error = Sequel::Error.new('fingerprint read failed')
@@ -203,29 +226,30 @@ module Legion
                 false
               end
 
-              private
-
-              def save_metadata(database:)
-                history = Legion::JSON.dump({ format: PERSISTENCE_FORMAT, entries: history_entries })
-                values = { observation_count: @observation_count, entropy_history: history }
-                metadata = Legion::Data::Model::Local::Identity::Meta.on(database: database)
-                id = metadata.get(:id)
-                id ? metadata.where(id: id).update(values) : metadata.insert(values)
-              end
-
               def history_entries
                 @entropy_history.map { |row| row.merge(at: row[:at].iso8601(9)) }
               end
 
-              def local_state(meta:, rows:)
-                count = Legion::Extensions::Agentic::Self::SnapshotFields.count(value: meta[:observation_count]) if meta
-                raw = meta && meta[:entropy_history]
-                history = raw.nil? || raw.empty? ? [] : Legion::JSON.load(raw)
-                legacy = history.is_a?(Array)
-                unless legacy || (history.is_a?(Hash) && history[:format] == PERSISTENCE_FORMAT)
-                  raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'unsupported local fingerprint format'
-                end
+              def persistence_representation(meta:, row_count:, **)
+                if meta.nil?
+                  raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'Unconfirmed identity rows without metadata' unless row_count.zero?
 
+                  return [:format2, { format: PERSISTENCE_FORMAT, entries: [] }]
+                end
+                raw = meta[:entropy_history]
+                raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'Missing identity representation' unless raw.is_a?(String) && !raw.empty?
+
+                history = json_load(raw)
+                return [:legacy, history] if history.is_a?(Array)
+                return [:format2, history] if history.is_a?(Hash) && history[:format] == PERSISTENCE_FORMAT
+
+                raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'Unsupported identity representation'
+              end
+
+              def local_state(meta:, rows:, row_count: rows.size, **)
+                count = Legion::Extensions::Agentic::Self::SnapshotFields.count(value: meta[:observation_count]) if meta
+                format, history = persistence_representation(meta: meta, row_count: row_count)
+                legacy = format == :legacy
                 model = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions.new_identity_model
                 rows.each do |row|
                   dimension = model.keys.find { |key| key.to_s == row[:dimension] }
@@ -235,7 +259,10 @@ module Legion
                   model[dimension] = row.slice(:mean, :observations, :last_observed)
                                         .merge(variance: legacy ? variance**2 : variance)
                 end
-                [{ format: PERSISTENCE_FORMAT, model: model, entropy_history: legacy ? history : history[:entries] }, count]
+                [
+                  { format: Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint::PERSISTENCE_FORMAT, model: model,
+entropy_history: legacy ? history : history[:entries] }, count
+                ]
               end
 
               def local_available?

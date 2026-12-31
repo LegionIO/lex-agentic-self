@@ -3,7 +3,7 @@
 RSpec.describe Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::ArcEngine do
   let(:engine) { described_class.new }
 
-  def add_beat_to_arc(arc_id, beat_type: :rising_action, intensity: 0.5)
+  def add_beat_to_arc(arc_id, beat_type: :rising_action, intensity: 0.5, **)
     engine.add_beat(
       arc_id:    arc_id,
       content:   "Beat content for #{beat_type}",

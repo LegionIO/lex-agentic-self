@@ -40,15 +40,15 @@ module Legion
                 { range: (0.0...0.20),  label: :absent }
               ].freeze
 
-              module_function
+              extend self
 
               def identity_label_for(confidence)
-                entry = IDENTITY_CONFIDENCE_LABELS.find { |e| e[:range].cover?(confidence) }
+                entry = Legion::Extensions::Agentic::Self::Fingerprint::Helpers::Constants::IDENTITY_CONFIDENCE_LABELS.find { |e| e[:range].cover?(confidence) }
                 entry ? entry[:label] : :unknown
               end
 
               def trait_strength_label_for(value)
-                entry = TRAIT_STRENGTH_LABELS.find { |e| e[:range].cover?(value) }
+                entry = Legion::Extensions::Agentic::Self::Fingerprint::Helpers::Constants::TRAIT_STRENGTH_LABELS.find { |e| e[:range].cover?(value) }
                 entry ? entry[:label] : :absent
               end
             end

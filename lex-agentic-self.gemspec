@@ -26,7 +26,7 @@ Gem::Specification.new do |spec|
 
   spec.add_dependency 'legion-cache', '>= 1.3.11'
   spec.add_dependency 'legion-crypt', '>= 1.6.2'
-  spec.add_dependency 'legion-data', '>= 1.11.12'
+  spec.add_dependency 'legion-data', '>= 1.11.24'
   spec.add_dependency 'legion-json', '>= 1.2.1'
   spec.add_dependency 'legion-llm', '>= 0.16.61'
   spec.add_dependency 'legion-logging', '>= 1.5.0'

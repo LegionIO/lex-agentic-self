@@ -10,6 +10,8 @@ module Legion
         module SelfTalk
           module Actor
             class VolumeDecay < Legion::Extensions::Actors::Every
+              def remote_invocable? = false
+
               def runner_class
                 Legion::Extensions::Agentic::Self::SelfTalk::Runners::SelfTalk
               end

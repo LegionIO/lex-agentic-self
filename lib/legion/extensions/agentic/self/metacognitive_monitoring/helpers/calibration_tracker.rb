@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,15 +9,18 @@ module Legion
         module MetacognitiveMonitoring
           module Helpers
             class CalibrationTracker
+              include Legion::Logging::Helper
+
               attr_reader :points
 
               def initialize
                 @points = []
               end
 
-              def add_point(predicted:, actual:)
+              def add_point(predicted:, actual:, **)
+                log.debug { "action=add_calibration_point retained=#{@points.size}" }
                 @points << { predicted: predicted.clamp(0.0, 1.0), actual: actual.clamp(0.0, 1.0) }
-                @points.shift while @points.size > MAX_CALIBRATION_POINTS
+                @points.shift while @points.size > Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::MAX_CALIBRATION_POINTS
                 self
               end
 
@@ -32,19 +37,19 @@ module Legion
               end
 
               def overconfident?
-                mean_calibration_error > OVERCONFIDENCE_THRESHOLD
+                mean_calibration_error > Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::OVERCONFIDENCE_THRESHOLD
               end
 
               def underconfident?
-                mean_calibration_error < UNDERCONFIDENCE_THRESHOLD
+                mean_calibration_error < Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::UNDERCONFIDENCE_THRESHOLD
               end
 
               def calibration_label
                 score = calibration_score
-                CALIBRATION_LABELS.find { |range, _| range.cover?(score) }&.last
+                Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::CALIBRATION_LABELS.find { |range, _| range.cover?(score) }&.last
               end
 
-              def calibration_curve(bins: 5)
+              def calibration_curve(bins: 5, **)
                 return [] if @points.empty?
 
                 bin_size  = 1.0 / bins

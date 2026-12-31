@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/llm'
-require 'legion/logging/helper'
+require 'legion/logging'
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/version'
 
@@ -29,7 +29,7 @@ module Legion
               extend Legion::Logging::Helper
               extend Legion::LLM::Helper
 
-              module_function
+              extend self
 
               def available?(**)
                 connected = llm_connected?
@@ -42,7 +42,9 @@ module Legion
 
                 prompt = build_generate_turn_prompt(voice_type: voice_type, topic: topic, prior_turns: prior_turns)
                 log.unknown 'action=gaia_llm_call source=lex-agentic-self operation=generate_turn api=chat ' \
-                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} prior_turns=#{prior_turns.size}"
+                            "input_bytes=#{prompt.bytesize} " \
+                            "system_bytes=#{Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize} " \
+                            "prior_turns=#{prior_turns.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, **request_options(operation: :generate_turn))
                 elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
@@ -65,7 +67,9 @@ module Legion
 
                 prompt = build_summarize_dialogue_prompt(topic: topic, turns: turns)
                 log.unknown 'action=gaia_llm_call source=lex-agentic-self operation=summarize_dialogue api=chat ' \
-                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} turns=#{turns.size}"
+                            "input_bytes=#{prompt.bytesize} " \
+                            "system_bytes=#{Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize} " \
+                            "turns=#{turns.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 response = llm_chat(message: prompt, **request_options(operation: :summarize_dialogue))
                 elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
@@ -83,18 +87,17 @@ module Legion
                 raise
               end
 
-              def request_options(operation:)
+              def request_options(operation:, **)
                 client = "lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}"
                 caller = {
                   extension: 'lex-agentic-self', mode: :self_talk, phase: 'self_talk', operation: operation,
                   class: name, client: client, user_agent: client,
                   requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
                 }
-                { system: SYSTEM_PROMPT, caller: caller, debate: false, tools: [], tool_choice: { mode: :none } }
+                { system: Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer::SYSTEM_PROMPT, caller: caller, debate: false, tools: [], tool_choice: { mode: :none } }
               end
-              private_class_method :request_options
 
-              def build_generate_turn_prompt(voice_type:, topic:, prior_turns:)
+              def build_generate_turn_prompt(voice_type:, topic:, prior_turns:, **)
                 prior_lines = prior_turns.map do |t|
                   "[#{t[:voice_name] || t[:voice_id]}] (#{t[:position]}): #{t[:content]}"
                 end.join("\n")
@@ -113,7 +116,6 @@ module Legion
                   CONTENT: <your 1-3 sentence response>
                 PROMPT
               end
-              private_class_method :build_generate_turn_prompt
 
               def parse_generate_turn_response(text)
                 position_match = text.match(/POSITION:\s*(support|oppose|question|clarify)/i)
@@ -126,9 +128,8 @@ module Legion
 
                 { content: content, position: position }
               end
-              private_class_method :parse_generate_turn_response
 
-              def build_summarize_dialogue_prompt(topic:, turns:)
+              def build_summarize_dialogue_prompt(topic:, turns:, **)
                 turn_lines = turns.map do |t|
                   "[#{t[:voice_name] || t[:voice_id]}] (#{t[:position]}): #{t[:content]}"
                 end.join("\n")
@@ -144,7 +145,6 @@ module Legion
                   SUMMARY: <2-3 sentence synthesis of the key points and conclusion>
                 PROMPT
               end
-              private_class_method :build_summarize_dialogue_prompt
 
               def parse_summarize_dialogue_response(text)
                 recommendation_match = text.match(/RECOMMENDATION:\s*(support|oppose|abstain)/i)
@@ -157,7 +157,6 @@ module Legion
 
                 { summary: summary, recommendation: recommendation }
               end
-              private_class_method :parse_summarize_dialogue_response
             end
           end
         end

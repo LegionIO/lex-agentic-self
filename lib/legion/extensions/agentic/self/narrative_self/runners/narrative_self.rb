@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/narrative_self/helpers/autobiography'
+
 require 'legion/logging'
 
 module Legion
@@ -58,7 +60,7 @@ module Legion
               end
 
               def timeline(window: nil, **)
-                w = window || Helpers::Constants::MAX_TIMELINE_WINDOW
+                w = window || Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::MAX_TIMELINE_WINDOW
                 entries = autobiography.timeline(window: w)
                 log.debug { "action=timeline count=#{entries.size}" }
                 { success: true, timeline: entries, count: entries.size }
@@ -81,11 +83,7 @@ module Legion
                 { success: true, stats: autobiography.to_h }
               end
 
-              private
-
-              def autobiography
-                @autobiography ||= Helpers::Autobiography.new
-              end
+              include Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::AutobiographicalState
             end
           end
         end

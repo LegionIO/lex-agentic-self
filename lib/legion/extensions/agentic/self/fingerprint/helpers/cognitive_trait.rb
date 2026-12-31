@@ -11,8 +11,10 @@ module Legion
             class CognitiveTrait
               attr_reader :id, :category, :baseline, :variance, :sample_count, :last_updated
 
-              def initialize(category:)
-                raise ArgumentError, "unknown category: #{category}" unless Constants::TRAIT_CATEGORIES.include?(category)
+              def initialize(category:, **)
+                unless Legion::Extensions::Agentic::Self::Fingerprint::Helpers::Constants::TRAIT_CATEGORIES.include?(category)
+                  raise ArgumentError, "unknown category: #{category}"
+                end
 
                 @id           = SecureRandom.uuid
                 @category     = category
@@ -25,12 +27,13 @@ module Legion
               def record_sample!(value)
                 clamped = value.clamp(0.0, 1.0)
                 old_baseline = @baseline
-                @baseline = ((Constants::EMA_ALPHA * clamped) + ((1.0 - Constants::EMA_ALPHA) * old_baseline)).round(10)
+                alpha = Legion::Extensions::Agentic::Self::Fingerprint::Helpers::Constants::EMA_ALPHA
+                @baseline = ((alpha * clamped) + ((1.0 - alpha) * old_baseline)).round(10)
 
                 deviation = (clamped - @baseline).abs
-                @variance = ((Constants::EMA_ALPHA * deviation) + ((1.0 - Constants::EMA_ALPHA) * @variance)).round(10)
+                @variance = ((alpha * deviation) + ((1.0 - alpha) * @variance)).round(10)
 
-                @sample_count = [@sample_count + 1, Constants::MAX_SAMPLES].min
+                @sample_count = [@sample_count + 1, Legion::Extensions::Agentic::Self::Fingerprint::Helpers::Constants::MAX_SAMPLES].min
                 @last_updated = Time.now.utc
                 self
               end
@@ -48,7 +51,7 @@ module Legion
               end
 
               def strength_label
-                Constants.trait_strength_label_for(@baseline)
+                Legion::Extensions::Agentic::Self::Fingerprint::Helpers::Constants.trait_strength_label_for(@baseline)
               end
 
               def to_h

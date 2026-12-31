@@ -9,12 +9,12 @@ module Legion
         module Architecture
           module Helpers
             class Subsystem
-              include Constants
+              include Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants
 
               attr_reader :id, :name, :subsystem_type, :activation_count, :last_activated_at, :created_at
               attr_accessor :health, :status, :load
 
-              def initialize(name:, subsystem_type:, health: Constants::DEFAULT_HEALTH)
+              def initialize(name:, subsystem_type:, health: Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::DEFAULT_HEALTH, **)
                 @id               = SecureRandom.uuid
                 @name             = name.to_sym
                 @subsystem_type   = subsystem_type.to_sym
@@ -29,28 +29,28 @@ module Legion
               def activate!
                 @activation_count += 1
                 @last_activated_at = Time.now.utc
-                @health = (@health + Constants::HEALTH_BOOST).clamp(0.0, 1.0)
+                @health = (@health + Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::HEALTH_BOOST).clamp(0.0, 1.0)
                 self
               end
 
-              def degrade!(amount = Constants::HEALTH_DECAY)
+              def degrade!(amount = Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::HEALTH_DECAY)
                 @health = (@health - amount).clamp(0.0, 1.0)
                 @status = :degraded if @health < 0.4
                 self
               end
 
-              def recover!(amount = Constants::HEALTH_BOOST)
+              def recover!(amount = Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::HEALTH_BOOST)
                 @health = (@health + amount).clamp(0.0, 1.0)
                 @status = :active if @health >= 0.4
                 self
               end
 
               def bottlenecked?
-                @load > Constants::BOTTLENECK_THRESHOLD && @health < 0.5
+                @load > Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::BOTTLENECK_THRESHOLD && @health < 0.5
               end
 
               def health_label
-                Constants::HEALTH_LABELS.each do |range, label|
+                Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::HEALTH_LABELS.each do |range, label|
                   return label if range.cover?(@health)
                 end
                 :critical

@@ -12,9 +12,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::Personality::Runners::Personal
       expect(result).to include(:observation_count, :formed, :profile, :dominant_trait)
     end
 
-    it 'handles empty tick results' do
+    it 'handles empty tick results without claiming a measured change' do
       result = client.update_personality(tick_results: {})
       expect(result[:updated]).to be true
+      expect(result[:success]).to be true
+      expect(result[:changed]).to be false
+      expect(result[:observation_count]).to eq(0)
     end
   end
 

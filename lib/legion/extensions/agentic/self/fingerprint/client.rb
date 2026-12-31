@@ -11,7 +11,7 @@ module Legion
       module Self
         module Fingerprint
           class Client
-            include Runners::CognitiveFingerprint
+            include Legion::Extensions::Agentic::Self::Fingerprint::Runners::CognitiveFingerprint
           end
         end
       end

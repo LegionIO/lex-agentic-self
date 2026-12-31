@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/anosognosia/helpers/anosognosia_engine'
+
 require 'legion/logging'
 
 module Legion
@@ -22,6 +24,7 @@ module Legion
                 )
                 log.debug { "action=register_deficit acknowledged=#{deficit.acknowledged} severity=#{deficit.severity_label}" }
                 {
+                  success:         true,
                   registered:      true,
                   deficit_id:      deficit.id,
                   domain:          domain,
@@ -35,12 +38,14 @@ module Legion
 
               def acknowledge_deficit(deficit_id:, **)
                 log.debug { "[anosognosia] acknowledge_deficit: id=#{deficit_id}" }
-                engine.acknowledge_deficit(deficit_id: deficit_id)
+                result = engine.acknowledge_deficit(deficit_id: deficit_id)
+                result.merge(success: result[:found])
               end
 
               def reveal_blind_spot(deficit_id:, **)
                 log.info "[anosognosia] reveal_blind_spot: id=#{deficit_id}"
-                engine.reveal_blind_spot(deficit_id: deficit_id)
+                result = engine.reveal_blind_spot(deficit_id: deficit_id)
+                result.merge(success: result[:found])
               end
 
               def awareness_score(**)
@@ -71,10 +76,10 @@ module Legion
               end
 
               def decay_awareness(amount: nil, **)
-                amt   = amount || Helpers::Constants::AWARENESS_DECAY
+                amt   = amount || Legion::Extensions::Agentic::Self::Anosognosia::Helpers::Constants::AWARENESS_DECAY
                 score = engine.decay_awareness(amount: amt)
                 log.debug { "action=decay_awareness amount=#{amt} score=#{score.round(4)}" }
-                { awareness_score: score.round(10), awareness_gap: engine.awareness_gap, decayed_by: amt }
+                { success: true, awareness_score: score.round(10), awareness_gap: engine.awareness_gap, decayed_by: amt }
               end
 
               def anosognosia_status(**)
@@ -83,18 +88,7 @@ module Legion
                   blind_spot_count: engine.blind_spots.size }
               end
 
-              private
-
-              def engine
-                @engine ||= Helpers::AnosognosiaEngine.new
-              end
-
-              def awareness_label_for(score)
-                Helpers::Constants::AWARENESS_LABELS.each do |range, label|
-                  return label if range.include?(score)
-                end
-                :anosognosic
-              end
+              include Legion::Extensions::Agentic::Self::Anosognosia::Helpers::DeficitState
             end
           end
         end

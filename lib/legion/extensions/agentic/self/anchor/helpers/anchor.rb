@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'securerandom'
+
+require 'legion/extensions/agentic/self/anchor/helpers/errors'
+
 module Legion
   module Extensions
     module Agentic
@@ -12,7 +16,7 @@ module Legion
               attr_accessor :grip, :weight
 
               def initialize(anchor_type:, domain:, content:,
-                             reference_value: nil, grip: nil, weight: nil)
+                             reference_value: nil, grip: nil, weight: nil, **)
                 validate_anchor_type!(anchor_type)
                 @id              = SecureRandom.uuid
                 @anchor_type     = anchor_type.to_sym
@@ -24,11 +28,11 @@ module Legion
                 @created_at      = Time.now.utc
               end
 
-              def drag!(rate: Constants::DRAG_RATE)
+              def drag!(rate: Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants::DRAG_RATE, **)
                 @grip = (@grip + rate.abs).clamp(0.0, 1.0).round(10)
               end
 
-              def drift!(rate: Constants::DRIFT_RATE)
+              def drift!(rate: Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants::DRIFT_RATE, **)
                 @grip = (@grip - rate.abs).clamp(0.0, 1.0).round(10)
               end
 
@@ -55,7 +59,9 @@ module Legion
               end
 
               def grip_label
-                Constants.label_for(Constants::GRIP_LABELS, @grip)
+                Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants::GRIP_LABELS, @grip
+                )
               end
 
               def to_h
@@ -74,14 +80,12 @@ module Legion
                 }
               end
 
-              private
-
               def validate_anchor_type!(val)
-                return if Constants::ANCHOR_TYPES.include?(val.to_sym)
+                return if Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants::ANCHOR_TYPES.include?(val.to_sym)
 
-                raise ArgumentError,
+                raise Legion::Extensions::Agentic::Self::Anchor::Helpers::ValidationError,
                       "unknown anchor type: #{val.inspect}; " \
-                      "must be one of #{Constants::ANCHOR_TYPES.inspect}"
+                      "must be one of #{Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants::ANCHOR_TYPES.inspect}"
               end
             end
           end

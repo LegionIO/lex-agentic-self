@@ -10,6 +10,8 @@ module Legion
         module NarrativeIdentity
           module Actor
             class NarrativeDecay < Legion::Extensions::Actors::Every
+              def remote_invocable? = false
+
               def runner_class
                 Legion::Extensions::Agentic::Self::NarrativeIdentity::Runners::NarrativeIdentity
               end

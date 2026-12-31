@@ -29,14 +29,14 @@ module Legion
 
     module Actors
       class Every
-        include Helpers::Lex
+        include Legion::Extensions::Helpers::Lex
 
         # Native Timed#cancel returns nil when no timer has been initialized.
         def cancel(**) = nil
       end
 
       class Once
-        include Helpers::Lex
+        include Legion::Extensions::Helpers::Lex
       end
     end
   end
@@ -48,6 +48,7 @@ $LOADED_FEATURES << 'legion/extensions/actors/once'
 require 'legion/extensions/agentic/self'
 
 RSpec.configure do |config|
+  config.include Legion::JSON::Helper
   config.example_status_persistence_file_path = '.rspec_status'
   config.disable_monkey_patching!
   config.expect_with(:rspec) { |c| c.syntax = :expect }

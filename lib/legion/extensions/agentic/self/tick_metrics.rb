@@ -25,18 +25,18 @@ module Legion
             conflict: %i[active_count].freeze, memory_consolidation: %i[pruned total].freeze, tick_state: %i[mode_transitions].freeze
           }.freeze
 
-          module_function
+          extend self
 
           def extract(tick_results:, **)
             return {} unless tick_results.is_a?(Hash)
 
             result = {}
-            SCORES.each do |phase, keys|
+            Legion::Extensions::Agentic::Self::TickMetrics::SCORES.each do |phase, keys|
               collect(result: result, data: tick_results, phase: phase, keys: keys) do |value|
                 Legion::Extensions::Agentic::Self::SnapshotFields.unit?(value: value)
               end
             end
-            COUNTS.each do |phase, keys|
+            Legion::Extensions::Agentic::Self::TickMetrics::COUNTS.each do |phase, keys|
               collect(result: result, data: tick_results, phase: phase, keys: keys) { |value| value.is_a?(Integer) && value >= 0 }
             end
             collect(result: result, data: tick_results, phase: :social_cognition, keys: [:trust_drift]) do |value|
@@ -79,8 +79,6 @@ module Legion
 
             (result[:emotional_evaluation] ||= {})[:stability] ||= stability
           end
-
-          private_class_method :number?, :collect, :collect_stability
         end
       end
     end

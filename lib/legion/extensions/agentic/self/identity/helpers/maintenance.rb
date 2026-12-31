@@ -31,7 +31,9 @@ module Legion
               # case the operator disabled a timer that is already running.
               def initialize(**)
                 super
-                cancel unless enabled?
+                admitted = enabled?
+                log.info { "action=initialize_identity_maintenance switch=#{maintenance_switch} enabled=#{admitted}" }
+                cancel unless admitted
               end
 
               def manual(**)

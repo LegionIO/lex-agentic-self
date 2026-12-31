@@ -22,10 +22,10 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_clarification' do
 
   it 'selects just the fact whose approved reference can change the next decision' do
     options = [hypothesis, reference.merge(topic: 'Taller de instrumentos', value: 'sensitive example')]
-    original = Legion::JSON.dump(options)
+    original = json_dump(options)
     expect(choose(candidates: options)).to eq(status: :selected, id: reference[:id])
     expect(choose(candidates: options.reverse)).to eq(status: :selected, id: reference[:id])
-    expect(Legion::JSON.dump(options)).to eq(original)
+    expect(json_dump(options)).to eq(original)
     expect(choose(candidates: [reference.merge(supported: false), hypothesis])).to eq(status: :selected, id: hypothesis[:id])
     expect(choose(candidates: [reference.merge(kind: 'preference')])).to include(status: :abstained)
   end

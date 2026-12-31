@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/extensions/agentic/self/metacognition/helpers/snapshot_store'
+
+require 'legion/logging'
 
 require 'legion/extensions/agentic/self/settings'
 
@@ -107,18 +109,7 @@ module Legion
                 }
               end
 
-              private
-
-              def snapshot_store
-                @snapshot_store ||= Legion::Extensions::Agentic::Self::Metacognition::Helpers::SnapshotStore.new
-              end
-
-              def capability_summary
-                latest = snapshot_store.latest
-                return {} unless latest&.dig(:capabilities)
-
-                latest[:capabilities].transform_values { |v| v[:active] }
-              end
+              include Legion::Extensions::Agentic::Self::Metacognition::Helpers::IntrospectionState
             end
           end
         end

@@ -12,7 +12,8 @@ module Legion
               attr_reader :id, :name, :voice_type, :bias_direction, :created_at
               attr_accessor :volume, :active
 
-              def initialize(name:, voice_type:, volume: Constants::DEFAULT_VOLUME, bias_direction: nil, active: true)
+              def initialize(name:, voice_type:, volume: Legion::Extensions::Agentic::Self::SelfTalk::Helpers::Constants::DEFAULT_VOLUME, bias_direction: nil,
+                             active: true, **)
                 @id             = SecureRandom.uuid
                 @name           = name
                 @voice_type     = voice_type
@@ -22,12 +23,12 @@ module Legion
                 @created_at     = Time.now.utc
               end
 
-              def amplify!(amount = Constants::VOLUME_BOOST)
+              def amplify!(amount = Legion::Extensions::Agentic::Self::SelfTalk::Helpers::Constants::VOLUME_BOOST)
                 @volume = (@volume + amount).clamp(0.0, 1.0)
                 self
               end
 
-              def dampen!(amount = Constants::VOLUME_DECAY)
+              def dampen!(amount = Legion::Extensions::Agentic::Self::SelfTalk::Helpers::Constants::VOLUME_DECAY)
                 @volume = (@volume - amount).clamp(0.0, 1.0)
                 self
               end
@@ -51,7 +52,7 @@ module Legion
               end
 
               def volume_label
-                Constants.dominance_label(@volume)
+                Legion::Extensions::Agentic::Self::SelfTalk::Helpers::Constants.dominance_label(@volume)
               end
 
               def to_h

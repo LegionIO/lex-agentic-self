@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/logging'
 
 module Legion
   module Extensions
@@ -8,6 +8,21 @@ module Legion
       module Self
         module Anosognosia
           module Helpers
+            module DeficitState
+              include Legion::Logging::Helper
+
+              def engine
+                @engine ||= Legion::Extensions::Agentic::Self::Anosognosia::Helpers::AnosognosiaEngine.new
+              end
+
+              def awareness_label_for(score)
+                Legion::Extensions::Agentic::Self::Anosognosia::Helpers::Constants::AWARENESS_LABELS.each do |range, label|
+                  return label if range.include?(score)
+                end
+                :anosognosic
+              end
+            end
+
             class AnosognosiaEngine
               include Legion::Logging::Helper
 
@@ -18,10 +33,10 @@ module Legion
                 @awareness_score = 1.0
               end
 
-              def register_deficit(domain:, deficit_type:, severity:, acknowledged: false)
+              def register_deficit(domain:, deficit_type:, severity:, acknowledged: false, **)
                 prune_if_at_capacity
 
-                deficit = CognitiveDeficit.new(
+                deficit = Legion::Extensions::Agentic::Self::Anosognosia::Helpers::CognitiveDeficit.new(
                   domain:       domain,
                   deficit_type: deficit_type,
                   severity:     severity,
@@ -35,7 +50,7 @@ module Legion
                 deficit
               end
 
-              def acknowledge_deficit(deficit_id:)
+              def acknowledge_deficit(deficit_id:, **)
                 deficit = @deficits[deficit_id]
                 return { found: false, deficit_id: deficit_id } unless deficit
 
@@ -51,7 +66,7 @@ module Legion
                 { found: true, deficit_id: deficit_id, changed: changed, awareness_score: @awareness_score.round(10) }
               end
 
-              def reveal_blind_spot(deficit_id:)
+              def reveal_blind_spot(deficit_id:, **)
                 deficit = @deficits[deficit_id]
                 return { found: false, deficit_id: deficit_id } unless deficit
                 return { found: true, deficit_id: deficit_id, already_known: true } if deficit.acknowledged
@@ -96,7 +111,7 @@ module Legion
                 }
               end
 
-              def decay_awareness(amount: Constants::AWARENESS_DECAY)
+              def decay_awareness(amount: Legion::Extensions::Agentic::Self::Anosognosia::Helpers::Constants::AWARENESS_DECAY, **)
                 @awareness_score = (@awareness_score - amount).clamp(0.0, 1.0)
                 log.debug { "[anosognosia] decay_awareness: score=#{@awareness_score.round(2)}" }
                 @awareness_score
@@ -113,9 +128,7 @@ module Legion
                 }
               end
 
-              private
-
-              def boost_awareness(amount: Constants::AWARENESS_BOOST)
+              def boost_awareness(amount: Legion::Extensions::Agentic::Self::Anosognosia::Helpers::Constants::AWARENESS_BOOST, **)
                 @awareness_score = (@awareness_score + amount).clamp(0.0, 1.0)
               end
 
@@ -128,21 +141,21 @@ module Legion
               end
 
               def awareness_label
-                Constants::AWARENESS_LABELS.each do |range, label|
+                Legion::Extensions::Agentic::Self::Anosognosia::Helpers::Constants::AWARENESS_LABELS.each do |range, label|
                   return label if range.include?(@awareness_score)
                 end
                 :anosognosic
               end
 
               def deficit_type_breakdown
-                Constants::DEFICIT_TYPES.to_h do |type|
+                Legion::Extensions::Agentic::Self::Anosognosia::Helpers::Constants::DEFICIT_TYPES.to_h do |type|
                   matching = @deficits.values.select { |d| d.deficit_type == type }
                   [type, { count: matching.size, acknowledged: matching.count(&:acknowledged) }]
                 end
               end
 
               def prune_if_at_capacity
-                return unless @deficits.size >= Constants::MAX_DEFICITS
+                return unless @deficits.size >= Legion::Extensions::Agentic::Self::Anosognosia::Helpers::Constants::MAX_DEFICITS
 
                 oldest = @deficits.values
                                   .reject(&:acknowledged)

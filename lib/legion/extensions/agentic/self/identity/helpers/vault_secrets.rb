@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'timeout'
+require 'faraday'
+
+require 'legion/logging'
 require 'legion/crypt'
 require 'legion/settings'
 
@@ -28,7 +31,7 @@ module Legion
               VAULT_PATH_PREFIX = 'secret/data/legion/workers'
 
               def self.secret_path(worker_id)
-                "#{VAULT_PATH_PREFIX}/#{worker_id}/entra"
+                "#{Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets::VAULT_PATH_PREFIX}/#{worker_id}/entra"
               end
 
               # Store Entra app client_secret in Vault.
@@ -44,9 +47,7 @@ module Legion
                 client.logical_write(path: secret_path(worker_id), data: { data: data })
                 log.info "[identity:vault] stored Entra credentials for worker=#{worker_id}"
                 true
-              rescue StandardError => e
-                raise if e.is_a?(NameError) || e.is_a?(TypeError)
-
+              rescue IOError, SystemCallError, Timeout::Error, Faraday::Error, Legion::Crypt::Vault::HTTPError, Legion::JSON::ParseError => e
                 error = RuntimeError.new("Identity secret storage failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :store_client_secret, source_class: e.class.name)
@@ -62,9 +63,7 @@ module Legion
                 entry = Legion::Crypt.read(path, cluster_name: Legion::Crypt.selected_connected_cluster_name)
                 log.debug { "action=read_client_secret found=#{!entry.nil?}" }
                 entry
-              rescue StandardError => e
-                raise if e.is_a?(NameError) || e.is_a?(TypeError)
-
+              rescue IOError, SystemCallError, Timeout::Error, Faraday::Error, Legion::Crypt::Vault::HTTPError, Legion::JSON::ParseError => e
                 error = RuntimeError.new("Identity secret read failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :read_client_secret, source_class: e.class.name)
@@ -82,9 +81,7 @@ module Legion
 
                 log.info "[identity:vault] deleted Entra credentials for worker=#{worker_id}"
                 true
-              rescue StandardError => e
-                raise if e.is_a?(NameError) || e.is_a?(TypeError)
-
+              rescue IOError, SystemCallError, Timeout::Error, Faraday::Error, Legion::Crypt::Vault::HTTPError, Legion::JSON::ParseError => e
                 error = RuntimeError.new("Identity secret deletion failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :delete_client_secret, source_class: e.class.name)
@@ -93,9 +90,7 @@ module Legion
 
               def self.vault_available?(**)
                 Legion::Settings[:crypt][:vault][:connected] == true
-              rescue StandardError => e
-                raise if e.is_a?(NameError) || e.is_a?(TypeError)
-
+              rescue IOError, SystemCallError, Timeout::Error, Faraday::Error, Legion::Crypt::Vault::HTTPError, Legion::JSON::ParseError => e
                 error = RuntimeError.new("Identity provider availability check failed (#{e.class.name})")
                 error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
                 handle_exception(error, level: :error, operation: :vault_available?, source_class: e.class.name)

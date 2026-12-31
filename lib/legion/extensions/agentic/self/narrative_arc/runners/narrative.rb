@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/narrative_arc/helpers/arc_engine'
+
 require 'legion/logging'
 
 module Legion
@@ -13,17 +15,17 @@ module Legion
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
-              def create_arc(title:, domain: :general, initial_tension: Helpers::Constants::DEFAULT_TENSION,
+              def create_arc(title:, domain: :general, initial_tension: Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::Constants::DEFAULT_TENSION,
                              engine: nil, **)
                 eng = engine || arc_engine
                 arc = eng.create_arc(title: title, domain: domain, initial_tension: initial_tension)
 
                 unless arc
-                  log.warn "[narrative_arc] create_arc failed: engine at capacity (#{Helpers::Constants::MAX_ARCS})"
+                  log.warn "[narrative_arc] create_arc failed: engine at capacity (#{Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::Constants::MAX_ARCS})"
                   return { success: false, reason: :engine_at_capacity }
                 end
 
-                log.debug { "[narrative_arc] arc created: #{arc.arc_id[0..7]} title=#{title} domain=#{domain}" }
+                log.info { "action=create_arc id=#{arc.arc_id} phase=#{arc.arc_phase}" }
                 { success: true, arc_id: arc.arc_id, title: arc.title, arc_phase: arc.arc_phase,
                   tension_level: arc.tension_level }
               end
@@ -93,11 +95,7 @@ module Legion
                 { success: true, report: report }
               end
 
-              private
-
-              def arc_engine
-                @arc_engine ||= Helpers::ArcEngine.new
-              end
+              include Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::NarrativeState
             end
           end
         end

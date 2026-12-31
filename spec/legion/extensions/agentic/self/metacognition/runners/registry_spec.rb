@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/data'
+require 'tmpdir'
+
 RSpec.describe Legion::Extensions::Agentic::Self::Metacognition::Runners::Registry do
   subject(:runner) { described_class }
 
@@ -15,31 +18,32 @@ RSpec.describe Legion::Extensions::Agentic::Self::Metacognition::Runners::Regist
   end
 
   it 'persists and retrieves registry entries through the shared Data model when connected' do
-    database = Sequel.sqlite(keep_reference: false)
-    dir = File.join(Gem.loaded_specs.fetch('legion-data').gem_dir, 'lib/legion/data/migrations')
-    Sequel::Migrator.run(database, dir, current: 10, target: 11)
-    allow(Sequel::Model).to receive(:db).and_return(database)
-    require 'legion/data/models/extension_registry'
-
-    metacognition = { initial_health_score: 0.45, health_thresholds: { fair: 0.5 } }
-    Legion::Settings.with_overlay(data: { connected: true }, extensions: { agentic: { self: { metacognition: metacognition } } }) do
-      expect(runner.register_extension(**base_args)).to include(success: true)
-      expect(Legion::Data::Model::ExtensionRegistry.first(name: 'lex-memory').module_name).to eq('Memory')
-      expect(runner.extension_status(name: 'lex-memory')[:extension]).to include(name: 'lex-memory', health_score: 0.45)
-      expect(runner.degraded_extensions[:count]).to eq(1)
-      expect(runner.degraded_extensions(threshold: 0.0)[:count]).to eq(0)
-      expect(runner.update_extension(name: 'lex-memory', attrs: { health_score: 0.1, status: 'degraded' })[:extension])
-        .to include(health_score: 0.1, status: 'degraded')
-      expect(runner.list_extensions(category: :memory, status: :degraded)[:extensions]).to include(a_hash_including(name: 'lex-memory'))
-      expect(runner.list_extensions(status: :active)[:count]).to eq(0)
-      expect(runner.degraded_extensions[:extensions]).to include(a_hash_including(health_score: 0.1))
-      expect(runner.category_distribution[:distribution]).to eq('memory' => 1)
-      expect(runner.deregister_extension(name: 'lex-memory')).to include(success: true)
-      expect(runner.extension_status(name: 'lex-memory')).to include(success: false, error: :not_found)
-      expect(runner.update_extension(name: 'lex-memory')).to include(success: false, error: :not_found)
+    Dir.mktmpdir('self-registry') do |directory|
+      data = { adapter: 'sqlite', creds: { database: File.join(directory, 'registry.sqlite3') }, dev_mode: false,
+               local: { enabled: false }, log: false }
+      Legion::Settings.with_overlay(data: data) do
+        Legion::Data.setup
+        metacognition = { initial_health_score: 0.45, health_thresholds: { fair: 0.5 } }
+        Legion::Settings.with_overlay(data: { connected: true }, extensions: { agentic: { self: { metacognition: metacognition } } }) do
+          expect(runner.register_extension(**base_args)).to include(success: true)
+          expect(Legion::Data::Model::ExtensionRegistry.first(name: 'lex-memory').module_name).to eq('Memory')
+          expect(runner.extension_status(name: 'lex-memory')[:extension]).to include(name: 'lex-memory', health_score: 0.45)
+          expect(runner.degraded_extensions[:count]).to eq(1)
+          expect(runner.degraded_extensions(threshold: 0.0)[:count]).to eq(0)
+          expect(runner.update_extension(name: 'lex-memory', attrs: { health_score: 0.1, status: 'degraded' })[:extension])
+            .to include(health_score: 0.1, status: 'degraded')
+          expect(runner.list_extensions(category: :memory, status: :degraded)[:extensions]).to include(a_hash_including(name: 'lex-memory'))
+          expect(runner.list_extensions(status: :active)[:count]).to eq(0)
+          expect(runner.degraded_extensions[:extensions]).to include(a_hash_including(health_score: 0.1))
+          expect(runner.category_distribution[:distribution]).to eq('memory' => 1)
+          expect(runner.deregister_extension(name: 'lex-memory')).to include(success: true)
+          expect(runner.extension_status(name: 'lex-memory')).to include(success: false, error: :not_found)
+          expect(runner.update_extension(name: 'lex-memory')).to include(success: false, error: :not_found)
+        end
+      ensure
+        Legion::Data.shutdown
+      end
     end
-  ensure
-    database&.disconnect
   end
 
   describe '#register_extension' do

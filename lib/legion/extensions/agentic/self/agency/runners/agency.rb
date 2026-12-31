@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/extensions/agentic/self/agency/helpers/efficacy_model'
+
+require 'legion/logging'
 
 module Legion
   module Extensions
@@ -10,17 +12,12 @@ module Legion
           module Runners
             module Agency
               include Legion::Logging::Helper
-              include Legion::Extensions::Helpers::Lex
-
-              def efficacy_model
-                @efficacy_model ||= begin
-                  log.debug { 'action=initialize_efficacy_model' }
-                  Legion::Extensions::Agentic::Self::Agency::Helpers::EfficacyModel.new
-                end
-              end
+              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
+                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              include Legion::Extensions::Agentic::Self::Agency::Helpers::EfficacyState
 
               def record_mastery(domain:, outcome_type:, magnitude: 1.0, attribution: :full_agency, **)
-                event = Helpers::OutcomeEvent.new(
+                event = Legion::Extensions::Agentic::Self::Agency::Helpers::OutcomeEvent.new(
                   domain: domain, outcome_type: outcome_type, source: :mastery,
                   magnitude: magnitude, attribution: attribution
                 )
@@ -33,7 +30,7 @@ module Legion
               end
 
               def record_vicarious(domain:, outcome_type:, magnitude: 1.0, **)
-                event = Helpers::OutcomeEvent.new(
+                event = Legion::Extensions::Agentic::Self::Agency::Helpers::OutcomeEvent.new(
                   domain: domain, outcome_type: outcome_type, source: :vicarious,
                   magnitude: magnitude, attribution: :partial_agency
                 )
@@ -44,7 +41,7 @@ module Legion
 
               def record_persuasion(domain:, positive: true, magnitude: 0.5, **)
                 outcome = positive ? :success : :failure
-                event = Helpers::OutcomeEvent.new(
+                event = Legion::Extensions::Agentic::Self::Agency::Helpers::OutcomeEvent.new(
                   domain: domain, outcome_type: outcome, source: :persuasion,
                   magnitude: magnitude, attribution: :partial_agency
                 )
@@ -56,7 +53,7 @@ module Legion
               def record_physiological(domain:, state: :energized, **)
                 outcome = %i[energized calm focused].include?(state) ? :success : :failure
                 magnitude = %i[energized calm focused].include?(state) ? 0.6 : 0.4
-                event = Helpers::OutcomeEvent.new(
+                event = Legion::Extensions::Agentic::Self::Agency::Helpers::OutcomeEvent.new(
                   domain: domain, outcome_type: outcome, source: :physiological,
                   magnitude: magnitude, attribution: :low_agency
                 )

@@ -1,12 +1,35 @@
 # frozen_string_literal: true
 
+require 'timeout'
+
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
       module Self
         module NarrativeIdentity
           module Helpers
+            module NarrativeState
+              include Legion::Logging::Helper
+
+              def narrative_failure(error:, operation:, **)
+                raise error unless error.is_a?(IOError) || error.is_a?(SystemCallError) || error.is_a?(Timeout::Error)
+
+                sanitized = RuntimeError.new("Narrative operation failed (#{error.class.name})")
+                sanitized.set_backtrace(["#{File.basename(__FILE__)}:#{operation}:in '#{operation}'"])
+                handle_exception(sanitized, level: :warn, operation: operation, source_class: error.class.name)
+                { success: false, error: sanitized.message }
+              end
+
+              def resolve_engine(engine)
+                engine || (@default_engine ||= Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::NarrativeEngine.new)
+              end
+            end
+
             class NarrativeEngine
+              include Legion::Logging::Helper
+
               attr_reader :episodes, :themes, :chapters
 
               def initialize
@@ -15,11 +38,12 @@ module Legion
                 @chapters = {}
               end
 
-              def add_episode(content:, episode_type:, emotional_valence:, significance:, domain:)
-                return nil unless Constants::EPISODE_TYPES.include?(episode_type)
+              def add_episode(content:, episode_type:, emotional_valence:, significance:, domain:, **)
+                log.debug { "action=add_identity_episode existing=#{@episodes.size}" }
+                return nil unless Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Constants::EPISODE_TYPES.include?(episode_type)
 
-                prune_episodes! if @episodes.size >= Constants::MAX_EPISODES
-                episode = Episode.new(
+                prune_episodes! if @episodes.size >= Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Constants::MAX_EPISODES
+                episode = Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Episode.new(
                   content:           content,
                   episode_type:      episode_type,
                   emotional_valence: emotional_valence,
@@ -30,7 +54,7 @@ module Legion
                 episode
               end
 
-              def assign_to_chapter(episode_id:, chapter_id:)
+              def assign_to_chapter(episode_id:, chapter_id:, **)
                 episode = @episodes.fetch(episode_id, nil)
                 chapter = @chapters.fetch(chapter_id, nil)
                 return false unless episode && chapter
@@ -40,14 +64,15 @@ module Legion
                 true
               end
 
-              def create_chapter(title:, label:)
-                prune_chapters! if @chapters.size >= Constants::MAX_CHAPTERS
-                chapter = Chapter.new(title: title, label: label)
+              def create_chapter(title:, label:, **)
+                log.debug { "action=create_identity_chapter existing=#{@chapters.size}" }
+                prune_chapters! if @chapters.size >= Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Constants::MAX_CHAPTERS
+                chapter = Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Chapter.new(title: title, label: label)
                 @chapters[chapter.id] = chapter
                 chapter
               end
 
-              def close_chapter(chapter_id:)
+              def close_chapter(chapter_id:, **)
                 chapter = @chapters.fetch(chapter_id, nil)
                 return false unless chapter
 
@@ -55,16 +80,17 @@ module Legion
                 true
               end
 
-              def add_theme(name:, theme_type:)
-                return nil unless Constants::THEME_TYPES.include?(theme_type)
+              def add_theme(name:, theme_type:, **)
+                log.debug { "action=add_identity_theme existing=#{@themes.size}" }
+                return nil unless Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Constants::THEME_TYPES.include?(theme_type)
 
-                prune_themes! if @themes.size >= Constants::MAX_THEMES
-                theme = Theme.new(name: name, theme_type: theme_type)
+                prune_themes! if @themes.size >= Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Constants::MAX_THEMES
+                theme = Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Theme.new(name: name, theme_type: theme_type)
                 @themes[theme.id] = theme
                 theme
               end
 
-              def link_theme(episode_id:, theme_id:)
+              def link_theme(episode_id:, theme_id:, **)
                 episode = @episodes.fetch(episode_id, nil)
                 theme   = @themes.fetch(theme_id, nil)
                 return false unless episode && theme
@@ -74,7 +100,7 @@ module Legion
                 true
               end
 
-              def reinforce_theme(theme_id:, amount:)
+              def reinforce_theme(theme_id:, amount:, **)
                 theme = @themes.fetch(theme_id, nil)
                 return false unless theme
 
@@ -114,7 +140,7 @@ module Legion
                 end
               end
 
-              def most_defining_episodes(limit: 5)
+              def most_defining_episodes(limit: 5, **)
                 @episodes.values.sort_by { |ep| -ep.significance }.first(limit)
               end
 
@@ -127,6 +153,7 @@ module Legion
               end
 
               def decay_all_themes!
+                log.debug { "action=decay_identity_themes count=#{@themes.size}" }
                 @themes.each_value(&:decay!)
               end
 
@@ -152,11 +179,9 @@ module Legion
                 }
               end
 
-              private
-
               def coherence_label
                 score = narrative_coherence
-                Constants::COHERENCE_LABELS.each do |entry|
+                Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Constants::COHERENCE_LABELS.each do |entry|
                   range, label = entry.first
                   return label if range.cover?(score)
                 end

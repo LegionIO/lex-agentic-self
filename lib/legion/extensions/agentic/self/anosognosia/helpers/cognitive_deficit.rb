@@ -12,7 +12,7 @@ module Legion
               attr_reader :id, :domain, :deficit_type, :severity, :acknowledged,
                           :discovered_at, :acknowledged_at
 
-              def initialize(domain:, deficit_type:, severity:, acknowledged: false)
+              def initialize(domain:, deficit_type:, severity:, acknowledged: false, **)
                 validate_deficit_type!(deficit_type)
 
                 @id              = SecureRandom.uuid
@@ -55,12 +55,10 @@ module Legion
                 }
               end
 
-              private
-
               def validate_deficit_type!(deficit_type)
-                return if Constants::DEFICIT_TYPES.include?(deficit_type)
+                return if Legion::Extensions::Agentic::Self::Anosognosia::Helpers::Constants::DEFICIT_TYPES.include?(deficit_type)
 
-                raise ArgumentError, "Invalid deficit_type: #{deficit_type.inspect}. Must be one of #{Constants::DEFICIT_TYPES.inspect}"
+                raise ArgumentError, "Invalid deficit_type: #{deficit_type.inspect}. Must be one of #{Legion::Extensions::Agentic::Self::Anosognosia::Helpers::Constants::DEFICIT_TYPES.inspect}"
               end
             end
           end

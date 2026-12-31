@@ -18,7 +18,7 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
   end
 
   def scope_for(ids:, **)
-    Digest::SHA256.hexdigest(Legion::JSON.dump(ids.values_at(:agent_id, :identity, :generation)))
+    Digest::SHA256.hexdigest(json_dump(ids.values_at(:agent_id, :identity, :generation)))
   end
 
   def choose(needs: [need], history: [], ids: owner, **)
@@ -199,17 +199,17 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
     baseline = choose(needs: [opaque])
     expect(baseline[:approach]).to eq('alternate_91')
     expect(baseline).to eq(choose(needs: [opaque.merge(topic: 'another', value: 'a new phrase')]))
-    encoded = Legion::JSON.dump(baseline)
+    encoded = json_dump(baseline)
     %w[作業 please permitted authorized].each { |word| expect(encoded).not_to include(word) }
   end
 
   it 'reproduces a selection after JSON rehydration without changing the input or retaining state' do
     trial = attempt(approach: 'comparison')
     state = { needs: [need], history: rated(trial: trial) }
-    input = Legion::JSON.dump(state)
+    input = json_dump(state)
     selected = choose(needs: state[:needs], history: state[:history])
-    expect(choose(**Legion::JSON.load(input))).to eq(selected)
-    expect(Legion::JSON.dump(state)).to eq(input)
+    expect(choose(**json_load(input))).to eq(selected)
+    expect(json_dump(state)).to eq(input)
     expect(choose[:approach]).to eq('draft')
   end
 
@@ -253,20 +253,20 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
   describe 'typed system questions' do
     let(:subject) { { kind: 'wonder', wonder_id: '12345678-abcd-4321-8765-123456789abc', domain: 'writing', source_trace_ids: ['trace-1'] } }
     let(:question) do
-      { id: digest(key: Legion::JSON.dump([scope, 'wonder', subject[:wonder_id]])), scope: scope,
+      { id: digest(key: json_dump([scope, 'wonder', subject[:wonder_id]])), scope: scope,
         kind: 'question', source: 'system', explicit: false, evidence_ids: [], domain: 'writing',
-        focus: digest(key: Legion::JSON.dump(['wonder', subject[:wonder_id]])), status: 'proposed', priority: 0.8,
+        focus: digest(key: json_dump(['wonder', subject[:wonder_id]])), status: 'proposed', priority: 0.8,
         options: need[:options], clarifying_options: ['diagnostic_questions'], subject: subject }
     end
 
     it 'uses the same chooser and retains the source without creating testimony or state' do
       input = { needs: [], questions: [question] }
-      original = Legion::JSON.dump(input)
+      original = json_dump(input)
       result = choose(**input)
       expect(result).to include(status: :chosen, reason: :supported_question, subject: subject, evidence_ids: [], outcome_ids: [], approach: 'draft')
       expect(result[:scores].first).to include(benefit: include(estimate: 0.5, reports: 0), technical: include(attempts: 0))
-      expect(choose(**Legion::JSON.load(original))).to eq(result)
-      expect(Legion::JSON.dump(input)).to eq(original)
+      expect(choose(**json_load(original))).to eq(result)
+      expect(json_dump(input)).to eq(original)
       expect(choose(needs: [], questions: [question.merge(subject: subject.merge(source_trace_ids: []))]))
         .to include(status: :chosen, reason: :supported_question)
       expect(choose(needs: [question])).to include(status: :abstained)
@@ -345,7 +345,7 @@ RSpec.describe Legion::Extensions::Agentic::Self, '.choose_initiative' do
         result = Legion::Extensions::Agentic::Self.choose_initiative(**input)
         abort unless result[:approach] == 'diagnostic_questions' && result[:scores].last[:pattern][:agreements] == 3
       RUBY
-      payload = Legion::JSON.dump(owner.merge(needs: [open_need], history: history))
+      payload = json_dump(owner.merge(needs: [open_need], history: history))
       _, error, status = Open3.capture3({ 'LEGION_DNS_BOOTSTRAP' => 'false' }, RbConfig.ruby, '-e', program, stdin_data: payload)
       expect(status).to be_success, error
     end

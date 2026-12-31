@@ -5,12 +5,12 @@ require 'legion/extensions/agentic/self/self_talk/client'
 RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Runners::SelfTalk, 'LLM integration' do
   let(:client) { Legion::Extensions::Agentic::Self::SelfTalk::Client.new }
 
-  def register_voice(name: 'Analyst', type: :analyst)
+  def register_voice(name: 'Analyst', type: :analyst, **)
     result = client.register_voice(name: name, voice_type: type)
     result[:voice][:id]
   end
 
-  def start_dialogue(topic: 'Shall we proceed?')
+  def start_dialogue(topic: 'Shall we proceed?', **)
     result = client.start_dialogue(topic: topic)
     result[:dialogue][:id]
   end
@@ -20,6 +20,15 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Runners::SelfTalk, '
     let(:dialogue_id) { start_dialogue }
 
     before { allow(Legion::LLM).to receive(:started?).and_return(true) }
+
+    it 'does not infer or claim a generated turn after the dialogue is closed' do
+      client.conclude_dialogue(dialogue_id: dialogue_id, summary: 'Synthetic conclusion')
+      expect(Legion::LLM).not_to receive(:chat)
+      expect(client.conclude_dialogue(dialogue_id: dialogue_id)).to include(success: false, concluded: false)
+      expect(client.generate_voice_turn(dialogue_id: dialogue_id, voice_id: voice_id))
+        .to include(success: false, generated: false, reason: :limit_reached_or_closed)
+      expect(client.dialogue_report(dialogue_id: dialogue_id)[:dialogue][:turn_count]).to eq(0)
+    end
 
     it 'records the completed turn and uses it when requesting the conclusion' do
       turn = Legion::LLM::Inference::Response.build(request_id: 'turn', conversation_id: dialogue_id, stop: { reason: :end_turn },

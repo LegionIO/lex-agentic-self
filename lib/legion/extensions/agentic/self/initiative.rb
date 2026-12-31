@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/json/helper'
+
+require 'legion/logging'
 
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'digest/sha2'
@@ -21,7 +23,7 @@ module Legion
         # Executive supplies unresolved needs, allowed approaches and a bounded
         # chronological history. This returns a proposal and has no side effects.
         # Keep the established explicit keywords when adding the independent question input.
-        def self.choose_initiative(agent_id:, identity:, generation:, needs:, history: [], domain: nil, imprint: nil, questions: [], **) # rubocop:disable Metrics/ParameterLists
+        def self.choose_initiative(agent_id:, identity:, generation:, needs:, history: [], domain: nil, imprint: nil, questions: [], **)
           Legion::Extensions::Agentic::Self::Initiative.new(
             agent_id: agent_id, identity: identity, generation: generation
           ).choose(needs: needs, history: history, domain: domain, imprint: imprint, questions: questions)
@@ -36,6 +38,7 @@ module Legion
         end
 
         class Initiative
+          include Legion::JSON::Helper
           include Legion::Logging::Helper
 
           DIGEST = /\A[0-9a-f]{64}\z/
@@ -49,7 +52,7 @@ module Legion
             return unless owner?(agent_id) && digest?(identity) && digest?(generation)
 
             @owner = { agent_id: agent_id, identity: identity, generation: generation }
-            @scope = Digest::SHA256.hexdigest(Legion::JSON.dump(@owner.values))
+            @scope = Digest::SHA256.hexdigest(json_dump(@owner.values))
           end
 
           def choose(needs:, history:, domain: nil, imprint: nil, questions: [], **)
@@ -103,8 +106,6 @@ module Legion
             { status: :selected, id: selected[:id].dup }
           end
 
-          private
-
           def open_decision?(row, limits)
             return false unless current_decision?(row)
             return false unless %w[explicit inferred].include?(row[:source]) && %w[need opportunity preference interest].include?(row[:kind])
@@ -119,7 +120,8 @@ module Legion
             return false unless row[:agent_id] == @owner[:agent_id] && row[:identity] == @owner[:identity] && row[:scope] == @owner[:generation]
             return false if row.key?(:generation) && row[:generation] != @owner[:generation]
 
-            digest?(row[:id]) && row[:unresolved] == true && row.values_at(*EXCLUDED, :stale, :dismissed, :declined, :sensitive).none?
+            digest?(row[:id]) && row[:unresolved] == true && row.values_at(*Legion::Extensions::Agentic::Self::Initiative::EXCLUDED, :stale, :dismissed,
+                                                                           :declined, :sensitive).none?
           end
 
           def decision_support?(row, limits)
@@ -208,12 +210,12 @@ module Legion
           end
 
           def digest?(id)
-            id.is_a?(String) && id.bytesize == 64 && id.ascii_only? && DIGEST.match?(id)
+            id.is_a?(String) && id.bytesize == 64 && id.ascii_only? && Legion::Extensions::Agentic::Self::Initiative::DIGEST.match?(id)
           end
 
           def token?(name)
             name.is_a?(String) && name.bytesize.between?(1, 64) && name.ascii_only? &&
-              (LABEL.match?(name) || DIGEST.match?(name))
+              (Legion::Extensions::Agentic::Self::Initiative::LABEL.match?(name) || Legion::Extensions::Agentic::Self::Initiative::DIGEST.match?(name))
           end
 
           def bounded?(items, limit)
@@ -221,7 +223,7 @@ module Legion
           end
 
           def scoped?(row)
-            row.is_a?(Hash) && row[:scope] == @scope && digest?(row[:id]) && row.values_at(*EXCLUDED).none? &&
+            row.is_a?(Hash) && row[:scope] == @scope && digest?(row[:id]) && row.values_at(*Legion::Extensions::Agentic::Self::Initiative::EXCLUDED).none? &&
               @owner.all? { |key, value| !row.key?(key) || row[key] == value }
           end
 
@@ -243,7 +245,8 @@ module Legion
           end
 
           def eligible_question?(question, domain, limits)
-            return false unless scoped?(question) && question.keys.size == QUESTION_FIELDS.size && (QUESTION_FIELDS - question.keys).empty?
+            fields = Legion::Extensions::Agentic::Self::Initiative::QUESTION_FIELDS
+            return false unless scoped?(question) && question.keys.size == fields.size && (fields - question.keys).empty?
             return false unless question.values_at(:kind, :source, :explicit, :evidence_ids, :status) == ['question', 'system', false, [], 'proposed']
             return false if domain && question[:domain] != domain
             return false unless token?(question[:domain]) && digest?(question[:focus])
@@ -255,14 +258,17 @@ module Legion
 
           def valid_question_subject?(question)
             subject = question[:subject]
-            return false unless subject.is_a?(Hash) && subject.keys.size == SUBJECT_FIELDS.size && (SUBJECT_FIELDS - subject.keys).empty?
+            fields = Legion::Extensions::Agentic::Self::Initiative::SUBJECT_FIELDS
+            return false unless subject.is_a?(Hash) && subject.keys.size == fields.size && (fields - subject.keys).empty?
             return false unless subject[:kind] == 'wonder' && subject[:domain] == question[:domain]
-            return false unless subject[:wonder_id].is_a?(String) && subject[:wonder_id].ascii_only? && UUID.match?(subject[:wonder_id])
+            unless subject[:wonder_id].is_a?(String) && subject[:wonder_id].ascii_only? && Legion::Extensions::Agentic::Self::Initiative::UUID.match?(subject[:wonder_id])
+              return false
+            end
 
             return false unless valid_trace_ids?(subject[:source_trace_ids])
 
-            question[:id] == Digest::SHA256.hexdigest(Legion::JSON.dump([@scope, 'wonder', subject[:wonder_id]])) &&
-              question[:focus] == Digest::SHA256.hexdigest(Legion::JSON.dump(['wonder', subject[:wonder_id]]))
+            question[:id] == Digest::SHA256.hexdigest(json_dump([@scope, 'wonder', subject[:wonder_id]])) &&
+              question[:focus] == Digest::SHA256.hexdigest(json_dump(['wonder', subject[:wonder_id]]))
           end
 
           def valid_trace_ids?(traces)

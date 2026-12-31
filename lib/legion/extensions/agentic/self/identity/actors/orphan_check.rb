@@ -11,6 +11,8 @@ module Legion
           module Actor
             # When enabled, check active workers every four hours by default.
             class OrphanCheck < Legion::Extensions::Actors::Every
+              def remote_invocable? = false
+
               include Legion::Extensions::Agentic::Self::Identity::Helpers::Maintenance
 
               def runner_function
@@ -24,8 +26,6 @@ module Legion
 
                 interval
               end
-
-              private
 
               def maintenance_switch = :orphan_check_enabled
             end

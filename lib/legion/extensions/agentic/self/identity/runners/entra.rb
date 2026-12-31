@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/json/helper'
+
 require 'faraday'
 require 'timeout'
 require 'legion/crypt'
@@ -28,9 +30,11 @@ module Legion
             #   - Write operations (transfer ownership, disable apps) update the Legion DB
             #     and emit events; the human completes the Entra side manually
             module Entra
+              include Legion::JSON::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
               include Legion::Data::Helper
+
               extend self
 
               ENTRA_JWKS_URL_TEMPLATE = 'https://login.microsoftonline.com/%<tenant_id>s/discovery/v2.0/keys'
@@ -51,8 +55,8 @@ module Legion
                   tid = tenant_id || Legion::Settings.dig(:identity, :entra, :tenant_id)
                   return { valid: false, error: 'no tenant_id configured' } unless tid
 
-                  jwks_url = format(ENTRA_JWKS_URL_TEMPLATE, tenant_id: tid)
-                  issuer = format(ENTRA_ISSUER_TEMPLATE, tenant_id: tid)
+                  jwks_url = format(Legion::Extensions::Agentic::Self::Identity::Runners::Entra::ENTRA_JWKS_URL_TEMPLATE, tenant_id: tid)
+                  issuer = format(Legion::Extensions::Agentic::Self::Identity::Runners::Entra::ENTRA_ISSUER_TEMPLATE, tenant_id: tid)
 
                   claims = Legion::Crypt::JWT.verify_with_jwks(
                     token,
@@ -285,7 +289,7 @@ module Legion
                   return { refreshed: false, worker_id: worker_id, error: 'token_request_failed' }
                 end
 
-                body = Legion::JSON.load(resp.body)
+                body = json_load(resp.body)
                 expires_in = body.fetch(:expires_in, ttl).to_i
                 Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.store(worker_id: worker_id, token: body[:access_token], expires_in: expires_in)
 
@@ -365,77 +369,7 @@ module Legion
                 { workers_checked: 0, error: e.message }
               end
 
-              private
-
-              def find_worker(worker_id)
-                return unless data_connected?
-
-                Legion::Data::Model::DigitalWorker.first(worker_id: worker_id)&.to_hash
-              end
-
-              def system_placeholder?(entra_app_id, worker_id)
-                return true if entra_app_id.nil? || entra_app_id == 'system'
-                return true if entra_app_id == worker_id
-                return true if entra_app_id.start_with?('lex-')
-
-                false
-              end
-
-              def resolve_graph_credentials
-                tenant_id = Legion::Settings.dig(:identity, :entra, :tenant_id)
-                return nil unless tenant_id
-
-                secret = Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecrets.read_client_secret(worker_id: 'legion/identity')
-                return nil unless secret && secret[:client_id] && secret[:client_secret]
-
-                { tenant_id: tenant_id, client_id: secret[:client_id], client_secret: secret[:client_secret] }
-              rescue IOError, SystemCallError, Timeout::Error, Faraday::Error => e
-                handle_exception(e, level: :warn, operation: :resolve_graph_credentials)
-                nil
-              end
-
-              def check_worker_orphan_status(conn, worker)
-                # A denied, throttled or failed lookup cannot establish deletion.
-                if worker.entra_object_id
-                  return unless worker.entra_object_id.is_a?(String) && !worker.entra_object_id.strip.empty?
-
-                  app_resp = conn.get("applications/#{worker.entra_object_id}")
-                  return :entra_app_deleted if app_resp&.status == 404
-
-                  unless app_resp&.success?
-                    log.warn { "action=orphan_lookup stage=application status=#{app_resp&.status} result=inconclusive" }
-                    return
-                  end
-                end
-
-                return unless worker.owner_msid.is_a?(String) && !worker.owner_msid.strip.empty?
-
-                user_resp = conn.get("users/#{worker.owner_msid}")
-                return :owner_deleted if user_resp&.status == 404
-
-                unless user_resp&.success? && user_resp.body.is_a?(Hash)
-                  log.warn { "action=orphan_lookup stage=owner status=#{user_resp&.status} result=inconclusive" }
-                  return
-                end
-                :owner_disabled if user_resp.body['accountEnabled'] == false
-              end
-
-              def auto_pause_orphan(worker, reason:)
-                worker.update(lifecycle_state: 'paused', updated_at: Time.now.utc)
-
-                if defined?(Legion::Events)
-                  Legion::Events.emit('worker.orphan_detected', {
-                                        worker_id:   worker.worker_id,
-                                        owner_msid:  worker.owner_msid,
-                                        reason:      reason,
-                                        action:      :auto_paused,
-                                        remediation: 'disable or reassign Entra app via Azure Portal',
-                                        at:          Time.now.utc
-                                      })
-                end
-
-                log.warn "[identity:entra] orphan detected: worker=#{worker.worker_id} reason=#{reason} — auto-paused"
-              end
+              include Legion::Extensions::Agentic::Self::Identity::Helpers::WorkerDirectory
             end
           end
         end

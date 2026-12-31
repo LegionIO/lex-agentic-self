@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/extensions/agentic/self/default_mode_network/helpers/dmn_engine'
+
+require 'legion/logging'
 
 module Legion
   module Extensions
@@ -73,7 +75,7 @@ module Legion
               def dmn_mode_status(**)
                 log.debug { "[dmn] dmn_mode_status: mode=#{dmn_engine.mode}" }
                 mode        = dmn_engine.mode
-                mode_label  = Helpers::Constants::ACTIVITY_LABELS[mode]
+                mode_label  = Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::ACTIVITY_LABELS[mode]
                 idle_secs   = dmn_engine.idle_duration.round(2)
                 {
                   success:       true,
@@ -111,11 +113,7 @@ module Legion
                 { success: true, stats: dmn_engine.to_h }
               end
 
-              private
-
-              def dmn_engine
-                @dmn_engine ||= Helpers::DmnEngine.new
-              end
+              include Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::IdleState
             end
           end
         end

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/extensions/agentic/self/narrative_identity/helpers/narrative_engine'
+
+require 'legion/logging'
 
 module Legion
   module Extensions
@@ -10,18 +12,19 @@ module Legion
           module Runners
             module NarrativeIdentity
               include Legion::Logging::Helper
+
               extend self
 
               def record_episode(content:, episode_type:, emotional_valence:, significance:, domain:,
                                  engine: nil, **)
                 return { success: false, error: "unknown episode_type: #{episode_type.inspect}" } unless
-                  Helpers::Constants::EPISODE_TYPES.include?(episode_type)
+                  Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Constants::EPISODE_TYPES.include?(episode_type)
 
                 episode = resolve_engine(engine).add_episode(
                   content: content, episode_type: episode_type,
                   emotional_valence: emotional_valence, significance: significance, domain: domain
                 )
-                log.debug { "[narrative_identity] recorded episode #{episode.id[0..7]} type=#{episode_type}" }
+                log.info { "[narrative_identity] recorded episode #{episode.id[0..7]} type=#{episode_type}" }
                 { success: true, episode: episode.to_h }
               rescue StandardError => e
                 narrative_failure(error: e, operation: :record_episode)
@@ -37,10 +40,10 @@ module Legion
 
               def create_chapter(title:, label:, engine: nil, **)
                 return { success: false, error: "unknown chapter label: #{label.inspect}" } unless
-                  Helpers::Constants::CHAPTER_LABELS.include?(label)
+                  Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Constants::CHAPTER_LABELS.include?(label)
 
                 chapter = resolve_engine(engine).create_chapter(title: title, label: label)
-                log.debug { "[narrative_identity] created chapter #{chapter.id[0..7]} label=#{label}" }
+                log.info { "[narrative_identity] created chapter #{chapter.id[0..7]} label=#{label}" }
                 { success: true, chapter: chapter.to_h }
               rescue StandardError => e
                 narrative_failure(error: e, operation: :create_chapter)
@@ -56,10 +59,10 @@ module Legion
 
               def add_theme(name:, theme_type:, engine: nil, **)
                 return { success: false, error: "unknown theme_type: #{theme_type.inspect}" } unless
-                  Helpers::Constants::THEME_TYPES.include?(theme_type)
+                  Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Constants::THEME_TYPES.include?(theme_type)
 
                 theme = resolve_engine(engine).add_theme(name: name, theme_type: theme_type)
-                log.debug { "[narrative_identity] added theme #{theme.id[0..7]} type=#{theme_type}" }
+                log.info { "[narrative_identity] added theme #{theme.id[0..7]} type=#{theme_type}" }
                 { success: true, theme: theme.to_h }
               rescue StandardError => e
                 narrative_failure(error: e, operation: :add_theme)
@@ -147,20 +150,7 @@ module Legion
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
-              private
-
-              def narrative_failure(error:, operation:)
-                raise error if error.is_a?(NameError) || error.is_a?(TypeError)
-
-                sanitized = RuntimeError.new("Narrative operation failed (#{error.class.name})")
-                sanitized.set_backtrace(["#{File.basename(__FILE__)}:#{operation}:in '#{operation}'"])
-                handle_exception(sanitized, level: :warn, operation: operation, source_class: error.class.name)
-                { success: false, error: sanitized.message }
-              end
-
-              def resolve_engine(engine)
-                engine || (@default_engine ||= Helpers::NarrativeEngine.new)
-              end
+              include Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::NarrativeState
             end
           end
         end

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/logging'
 
 require 'monitor'
 require 'legion/extensions/agentic/self/helpers/validation'
@@ -13,6 +13,33 @@ module Legion
       module Self
         module Personality
           module Helpers
+            module ProfileState
+              include Legion::Logging::Helper
+
+              def personality_store
+                Legion::Extensions::Agentic::Self::Personality::Helpers::PersonalityStore.standalone
+              end
+
+              def interpret_compatibility(score)
+                return :unknown unless score.is_a?(Numeric)
+
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
+                thresholds = limits[:compatibility_thresholds]
+                if score >= thresholds[:highly_compatible]
+                  :highly_compatible
+                elsif score >= thresholds[:compatible]
+                  :compatible
+                elsif score >= thresholds[:neutral]
+                  :neutral
+                elsif score >= thresholds[:divergent]
+                  :divergent
+                else
+                  :incompatible
+                end
+              end
+            end
+
             class PersonalityStore
               include MonitorMixin
               include Legion::Logging::Helper
@@ -73,8 +100,6 @@ module Legion
                 end
               end
 
-              private
-
               def extract_partner_signals(tick_results, scales)
                 counts = partner_records(tick_results)
                 return {} if counts.empty?
@@ -102,7 +127,7 @@ module Legion
                 end
               end
 
-              def partner_record?(row, key: nil)
+              def partner_record?(row, key: nil, **)
                 return false unless row.is_a?(Hash)
                 return true unless @identity
                 return false if key && key.to_s != @identity

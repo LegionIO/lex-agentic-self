@@ -1,12 +1,27 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
       module Self
         module Agency
           module Helpers
+            module EfficacyState
+              include Legion::Logging::Helper
+
+              def efficacy_model
+                @efficacy_model ||= begin
+                  log.debug { 'action=initialize_efficacy_model' }
+                  Legion::Extensions::Agentic::Self::Agency::Helpers::EfficacyModel.new
+                end
+              end
+            end
+
             class EfficacyModel
+              include Legion::Logging::Helper
+
               attr_reader :domains, :history
 
               def initialize
@@ -15,19 +30,20 @@ module Legion
               end
 
               def efficacy_for(domain)
-                @domains[domain] ||= Constants::DEFAULT_EFFICACY
+                @domains[domain] ||= Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::DEFAULT_EFFICACY
                 @domains[domain]
               end
 
               def efficacy_label(domain)
                 value = efficacy_for(domain)
-                Constants::EFFICACY_LABELS.each do |range, label|
+                Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::EFFICACY_LABELS.each do |range, label|
                   return label if range.cover?(value)
                 end
                 :uncertain
               end
 
               def record_outcome(event)
+                log.debug { "action=record_outcome retained=#{@history.size}" }
                 @history << event
                 update_efficacy(event)
                 trim_history
@@ -35,11 +51,12 @@ module Legion
               end
 
               def decay_all
+                log.debug { "action=decay_efficacy domains=#{@domains.size}" }
                 @domains.each_key do |domain|
                   current = @domains[domain]
-                  diff = Constants::DEFAULT_EFFICACY - current
-                  @domains[domain] = (current + (diff * Constants::DECAY_RATE)).clamp(
-                    Constants::EFFICACY_FLOOR, Constants::EFFICACY_CEILING
+                  diff = Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::DEFAULT_EFFICACY - current
+                  @domains[domain] = (current + (diff * Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::DECAY_RATE)).clamp(
+                    Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::EFFICACY_FLOOR, Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::EFFICACY_CEILING
                   )
                 end
                 trim_domains
@@ -66,7 +83,7 @@ module Legion
               end
 
               def overall_efficacy
-                return Constants::DEFAULT_EFFICACY if @domains.empty?
+                return Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::DEFAULT_EFFICACY if @domains.empty?
 
                 @domains.values.sum / @domains.size
               end
@@ -84,15 +101,13 @@ module Legion
                 }
               end
 
-              private
-
               def update_efficacy(event)
                 domain = event.domain
                 current = efficacy_for(domain)
                 delta = compute_delta(event)
 
-                new_value = current + (Constants::EFFICACY_ALPHA * delta)
-                @domains[domain] = new_value.clamp(Constants::EFFICACY_FLOOR, Constants::EFFICACY_CEILING)
+                new_value = current + (Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::EFFICACY_ALPHA * delta)
+                @domains[domain] = new_value.clamp(Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::EFFICACY_FLOOR, Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::EFFICACY_CEILING)
               end
 
               def compute_delta(event)
@@ -100,32 +115,34 @@ module Legion
                 multiplier = source_multiplier(event.source)
 
                 if event.success?
-                  base * multiplier * Constants::MASTERY_BOOST / Constants::EFFICACY_ALPHA
+                  base * multiplier * Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::MASTERY_BOOST / Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::EFFICACY_ALPHA
                 else
-                  -base * multiplier * Constants::FAILURE_PENALTY / Constants::EFFICACY_ALPHA
+                  -base * multiplier * Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::FAILURE_PENALTY / Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::EFFICACY_ALPHA
                 end
               end
 
               def source_multiplier(source)
                 case source
                 when :mastery       then 1.0
-                when :vicarious     then Constants::VICARIOUS_MULTIPLIER
-                when :persuasion    then Constants::PERSUASION_MULTIPLIER
-                when :physiological then Constants::PHYSIOLOGICAL_MULTIPLIER
+                when :vicarious     then Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::VICARIOUS_MULTIPLIER
+                when :persuasion    then Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::PERSUASION_MULTIPLIER
+                when :physiological then Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::PHYSIOLOGICAL_MULTIPLIER
                 else 0.5
                 end
               end
 
               def trim_history
-                @history.shift(@history.size - Constants::MAX_TOTAL_HISTORY) if @history.size > Constants::MAX_TOTAL_HISTORY
+                return unless @history.size > Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::MAX_TOTAL_HISTORY
+
+                @history.shift(@history.size - Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::MAX_TOTAL_HISTORY)
               end
 
               def trim_domains
-                return unless @domains.size > Constants::MAX_DOMAINS
+                return unless @domains.size > Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::MAX_DOMAINS
 
-                sorted = @domains.sort_by { |_, v| (v - Constants::DEFAULT_EFFICACY).abs }
-                excess = @domains.size - Constants::MAX_DOMAINS
-                sorted.first(excess).each { |domain, _| @domains.delete(domain) } # rubocop:disable Style/HashEachMethods
+                sorted = @domains.sort_by { |_, v| (v - Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::DEFAULT_EFFICACY).abs }
+                excess = @domains.size - Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::MAX_DOMAINS
+                sorted.first(excess).map(&:first).each { |domain| @domains.delete(domain) }
               end
             end
           end

@@ -5,7 +5,7 @@ require 'legion/extensions/agentic/self/anosognosia/client'
 RSpec.describe Legion::Extensions::Agentic::Self::Anosognosia::Runners::Anosognosia do
   let(:client) { Legion::Extensions::Agentic::Self::Anosognosia::Client.new }
 
-  def register(client, domain: :language, deficit_type: :knowledge, severity: 0.5)
+  def register(client, domain: :language, deficit_type: :knowledge, severity: 0.5, **)
     client.register_deficit(domain: domain, deficit_type: deficit_type, severity: severity)
   end
 

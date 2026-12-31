@@ -139,8 +139,6 @@ module Legion
                 nil
               end
 
-              private
-
               def stages!(stages)
                 chapters = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::CHAPTERS.drop(1)
                 order = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::BOND_STAGE_ORDER

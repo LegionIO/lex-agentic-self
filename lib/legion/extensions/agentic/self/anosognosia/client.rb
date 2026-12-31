@@ -11,13 +11,11 @@ module Legion
       module Self
         module Anosognosia
           class Client
-            include Runners::Anosognosia
+            include Legion::Extensions::Agentic::Self::Anosognosia::Runners::Anosognosia
 
             def initialize(**)
-              @engine = Helpers::AnosognosiaEngine.new
+              @engine = Legion::Extensions::Agentic::Self::Anosognosia::Helpers::AnosognosiaEngine.new
             end
-
-            private
 
             attr_reader :engine
           end

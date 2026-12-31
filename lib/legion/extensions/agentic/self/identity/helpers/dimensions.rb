@@ -19,12 +19,12 @@ module Legion
                 temporal_patterns
               ].freeze
 
-              module_function
+              extend self
 
               def new_identity_model(**)
                 limits = Legion::Extensions::Agentic::Self.settings[:identity]
                 Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
-                IDENTITY_DIMENSIONS.to_h do |dim|
+                Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.to_h do |dim|
                   [dim, { mean: limits[:initial_mean], variance: limits[:initial_variance], observations: 0, last_observed: nil }]
                 end
               end
@@ -34,7 +34,7 @@ module Legion
                 Legion::Extensions::Agentic::Self::Helpers::Validation.identity!(values: limits)
                 return limits[:empty_entropy] if observations.empty?
 
-                divergences = IDENTITY_DIMENSIONS.filter_map do |dim|
+                divergences = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.filter_map do |dim|
                   obs = observations[dim]
                   next unless obs
 

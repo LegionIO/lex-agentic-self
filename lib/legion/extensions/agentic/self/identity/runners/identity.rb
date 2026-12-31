@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/extensions/agentic/self/identity/helpers/fingerprint'
+
+require 'legion/logging'
 
 module Legion
   module Extensions
@@ -14,6 +16,10 @@ module Legion
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
               def observe_behavior(dimension:, value:, **)
+                unless Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.include?(dimension)
+                  return { success: false, dimension: dimension, recorded: false, error: :unknown_dimension }
+                end
+
                 fingerprint = identity_fingerprint
                 fingerprint.observe(dimension: dimension, value: value)
 
@@ -22,6 +28,7 @@ module Legion
                     "obs=#{fingerprint.observation_count} maturity=#{fingerprint.maturity}"
                 end
                 {
+                  success:           true,
                   dimension:         dimension,
                   recorded:          true,
                   observation_count: fingerprint.observation_count,
@@ -31,14 +38,16 @@ module Legion
 
               def observe_all(observations:, **)
                 fingerprint = identity_fingerprint
-                fingerprint.observe_all(observations: observations)
+                admitted = observations.slice(*Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS)
+                fingerprint.observe_all(observations: admitted)
 
                 log.debug do
                   "[identity] observe_all: dims=#{observations.keys.join(',')} " \
                     "obs=#{fingerprint.observation_count} maturity=#{fingerprint.maturity}"
                 end
                 {
-                  dimensions_observed: observations.keys,
+                  success:             true,
+                  dimensions_observed: admitted.keys,
                   observation_count:   fingerprint.observation_count,
                   maturity:            fingerprint.maturity
                 }
@@ -84,11 +93,7 @@ module Legion
                 { maturity: identity_fingerprint.maturity }
               end
 
-              private
-
-              def identity_fingerprint
-                @identity_fingerprint ||= Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint.new
-              end
+              include Legion::Extensions::Agentic::Self::Identity::Helpers::BehavioralState
             end
           end
         end

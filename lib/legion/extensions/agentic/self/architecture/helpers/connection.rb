@@ -12,7 +12,7 @@ module Legion
               attr_reader :id, :source_id, :target_id, :connection_type, :created_at
               attr_accessor :weight, :active
 
-              def initialize(source_id:, target_id:, connection_type: :informational, weight: 0.5)
+              def initialize(source_id:, target_id:, connection_type: :informational, weight: 0.5, **)
                 @id              = SecureRandom.uuid
                 @source_id       = source_id
                 @target_id       = target_id

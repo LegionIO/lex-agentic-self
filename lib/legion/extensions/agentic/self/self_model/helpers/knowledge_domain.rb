@@ -63,8 +63,6 @@ module Legion
                 }
               end
 
-              private
-
               def average_score
                 (@depth + @breadth) / 2.0
               end

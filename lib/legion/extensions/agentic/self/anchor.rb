@@ -2,13 +2,13 @@
 
 require 'securerandom'
 
-require_relative 'anchor/version'
-require_relative 'anchor/helpers/constants'
-require_relative 'anchor/helpers/anchor'
-require_relative 'anchor/helpers/chain'
-require_relative 'anchor/helpers/anchor_engine'
-require_relative 'anchor/runners/cognitive_anchor'
-require_relative 'anchor/client'
+require 'legion/extensions/agentic/self/anchor/version'
+require 'legion/extensions/agentic/self/anchor/helpers/constants'
+require 'legion/extensions/agentic/self/anchor/helpers/anchor'
+require 'legion/extensions/agentic/self/anchor/helpers/chain'
+require 'legion/extensions/agentic/self/anchor/helpers/anchor_engine'
+require 'legion/extensions/agentic/self/anchor/runners/cognitive_anchor'
+require 'legion/extensions/agentic/self/anchor/client'
 
 module Legion
   module Extensions

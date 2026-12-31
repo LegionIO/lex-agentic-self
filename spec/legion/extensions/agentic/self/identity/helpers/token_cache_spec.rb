@@ -14,6 +14,18 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache 
       expect(entry[:access_token]).to eq('abc')
     end
 
+    it 'does not expose mutable cached token state through inputs or returned hashes' do
+      token = +'synthetic'
+      stored = described_class.store(worker_id: 'w1', token: token, expires_in: 3600)
+      token.replace('changed input')
+      stored[:access_token] = 'changed result'
+      fetched = described_class.fetch(worker_id: 'w1')
+      expect(fetched[:access_token]).to eq('synthetic')
+      fetched[:access_token].replace('changed fetched token')
+      fetched[:expires_at] = Time.at(0)
+      expect(described_class.fetch(worker_id: 'w1')[:access_token]).to eq('synthetic')
+    end
+
     it 'returns nil for unknown worker' do
       expect(described_class.fetch(worker_id: 'unknown')).to be_nil
     end

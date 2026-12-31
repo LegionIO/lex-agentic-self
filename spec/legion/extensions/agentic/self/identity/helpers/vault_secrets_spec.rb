@@ -15,16 +15,16 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::VaultSecret
 
     [nil, :fixture].each do |cluster|
       allow(Legion::Crypt::Vault).to receive(:active_session).with(cluster_name: cluster).and_return(client)
-      stubs.get(path) { [200, {}, Legion::JSON.dump({ data: { data: secret, metadata: { version: 1 } } })] }
+      stubs.get(path) { [200, {}, json_dump({ data: { data: secret, metadata: { version: 1 } } })] }
       stubs.put(path) do |request|
-        expect(Legion::JSON.load(request.body)).to eq(data: secret)
+        expect(json_load(request.body)).to eq(data: secret)
         expect(request.request_headers['X-Vault-Namespace']).to eq('fixture-team')
-        [200, {}, Legion::JSON.dump({ data: { version: 2 } })]
+        [200, {}, json_dump({ data: { version: 2 } })]
       end
-      stubs.get(path) { [200, {}, Legion::JSON.dump({ data: { data: secret, metadata: { version: 2 } } })] }
+      stubs.get(path) { [200, {}, json_dump({ data: { data: secret, metadata: { version: 2 } } })] }
       stubs.delete(path) { [204, {}, nil] }
       stubs.get(path) { [404, {}, nil] }
-      stubs.delete(path) { [403, {}, Legion::JSON.dump({ errors: ['fixture refusal'] })] }
+      stubs.delete(path) { [403, {}, json_dump({ errors: ['fixture refusal'] })] }
       clusters = cluster ? { fixture: { token: 'synthetic', connected: true } } : {}
 
       Legion::Settings.with_overlay(crypt: { vault: { connected: true, kv_path: 'other-mount', clusters: clusters, default: cluster } }) do

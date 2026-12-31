@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/logging'
 
 require 'legion/extensions/agentic/self/helpers/validation'
 
@@ -13,7 +13,7 @@ module Legion
             module Monitors
               extend Legion::Logging::Helper
 
-              module_function
+              extend self
 
               def run_all(tick_results:, metric_history:, **)
                 reflections = []

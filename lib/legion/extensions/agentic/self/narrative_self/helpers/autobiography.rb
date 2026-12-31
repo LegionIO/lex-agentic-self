@@ -1,13 +1,25 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
       module Self
         module NarrativeSelf
           module Helpers
+            module AutobiographicalState
+              include Legion::Logging::Helper
+
+              def autobiography
+                @autobiography ||= Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Autobiography.new
+              end
+            end
+
             class Autobiography
-              include Constants
+              include Legion::Logging::Helper
+
+              include Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants
 
               attr_reader :episodes, :threads, :self_concept
 
@@ -18,8 +30,9 @@ module Legion
               end
 
               def record_episode(description:, episode_type: :insight, domain: :general,
-                                 significance: nil, emotional_valence: 0.0, tags: [])
-                episode = Episode.new(
+                                 significance: nil, emotional_valence: 0.0, tags: [], **)
+                log.debug { "action=record_autobiographical_episode existing=#{@episodes.size}" }
+                episode = Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Episode.new(
                   description:       description,
                   episode_type:      episode_type,
                   domain:            domain,
@@ -42,7 +55,7 @@ module Legion
                 @episodes.last(count)
               end
 
-              def significant_episodes(min_significance: 0.6)
+              def significant_episodes(min_significance: 0.6, **)
                 @episodes.select { |e| e.significance >= min_significance }
                          .sort_by { |e| -e.significance }
               end
@@ -55,8 +68,9 @@ module Legion
                 @episodes.select { |e| e.domain == domain }
               end
 
-              def create_thread(theme:, domain: :general)
-                thread = NarrativeThread.new(theme: theme, domain: domain)
+              def create_thread(theme:, domain: :general, **)
+                log.debug { "action=create_narrative_thread existing=#{@threads.size}" }
+                thread = Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::NarrativeThread.new(theme: theme, domain: domain)
                 @threads << thread
                 trim_threads
                 thread
@@ -74,7 +88,7 @@ module Legion
                 @threads.sort_by { |t| -t.strength }.first(count)
               end
 
-              def timeline(window: MAX_TIMELINE_WINDOW)
+              def timeline(window: Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::MAX_TIMELINE_WINDOW, **)
                 @episodes.last(window).map(&:to_h)
               end
 
@@ -94,6 +108,7 @@ module Legion
               end
 
               def decay_all
+                log.debug { "action=decay_autobiography episodes=#{@episodes.size} threads=#{@threads.size}" }
                 @episodes.each(&:decay)
                 @episodes.reject!(&:faded?)
                 @threads.each(&:decay)
@@ -111,13 +126,11 @@ module Legion
                 }
               end
 
-              private
-
               def auto_link_threads(episode)
                 @threads.each do |thread|
-                  relevance = episode.matches_tags?([thread.theme])
+                  relevance = episode.matches_tags?([thread.theme]) || 0.0
                   relevance += 0.2 if episode.domain == thread.domain
-                  next unless relevance >= THREAD_MATCH_THRESHOLD
+                  next unless relevance >= Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::THREAD_MATCH_THRESHOLD
 
                   thread.add_episode(episode.id)
                   episode.link_thread(thread.id)
@@ -128,29 +141,33 @@ module Legion
                 trait = episode.episode_type
                 current = @self_concept.fetch(trait, 0.0)
                 signal = episode.significance
-                @self_concept[trait] = ((TRAIT_ALPHA * signal) + ((1.0 - TRAIT_ALPHA) * current)).clamp(0.0, 1.0)
+                alpha = Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::TRAIT_ALPHA
+                @self_concept[trait] =
+                  ((alpha * signal) + ((1.0 - alpha) * current)).clamp(
+                    0.0, 1.0
+                  )
                 trim_self_concept
               end
 
               def trim_self_concept
-                return unless @self_concept.size > MAX_SELF_CONCEPT_TRAITS
+                return unless @self_concept.size > Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::MAX_SELF_CONCEPT_TRAITS
 
                 sorted = @self_concept.sort_by { |_, v| v }
-                @self_concept = sorted.last(MAX_SELF_CONCEPT_TRAITS).to_h
+                @self_concept = sorted.last(Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::MAX_SELF_CONCEPT_TRAITS).to_h
               end
 
               def trim_episodes
-                return unless @episodes.size > MAX_EPISODES
+                return unless @episodes.size > Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::MAX_EPISODES
 
                 @episodes.sort_by!(&:significance)
-                @episodes.shift(@episodes.size - MAX_EPISODES)
+                @episodes.shift(@episodes.size - Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::MAX_EPISODES)
               end
 
               def trim_threads
-                return unless @threads.size > MAX_THREADS
+                return unless @threads.size > Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::MAX_THREADS
 
                 @threads.sort_by!(&:strength)
-                @threads.shift(@threads.size - MAX_THREADS)
+                @threads.shift(@threads.size - Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::MAX_THREADS)
               end
 
               def episode_type_distribution
@@ -174,7 +191,7 @@ module Legion
               def narrative_richness
                 return 0.0 if @episodes.empty?
 
-                type_diversity = @episodes.map(&:episode_type).uniq.size.to_f / EPISODE_TYPES.size
+                type_diversity = @episodes.map(&:episode_type).uniq.size.to_f / Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::EPISODE_TYPES.size
                 thread_activity = @threads.empty? ? 0.0 : @threads.count { |t| t.size > 1 }.to_f / @threads.size
                 ((type_diversity + thread_activity) / 2.0).clamp(0.0, 1.0)
               end

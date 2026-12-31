@@ -24,7 +24,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
   end
 
   # Helper: build a model double that responds to .first and .where(...).all
-  def build_model_double(worker_hash: worker_record, active_all: [])
+  def build_model_double(worker_hash: worker_record, active_all: [], **)
     worker_double = instance_double('DigitalWorker')
     allow(worker_double).to receive(:to_hash).and_return(worker_hash)
     allow(worker_double).to receive(:update)
@@ -218,7 +218,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
     after { Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache.clear_all }
 
     it 'uses the identity provider tenant and the nested Self token scope' do
-      response = instance_double(Faraday::Response, success?: true, body: Legion::JSON.dump({ access_token: 'synthetic', expires_in: 300 }))
+      response = instance_double(Faraday::Response, success?: true, body: json_dump({ access_token: 'synthetic', expires_in: 300 }))
       expect(Faraday).to receive(:post).with('https://login.microsoftonline.com/tenant-123/oauth2/v2.0/token',
                                              hash_including(scope: 'custom-scope')).and_return(response)
       overrides = { agentic: { self: { identity: { entra: { token_scope: 'custom-scope' } } } } }
@@ -228,8 +228,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Entra do
     end
 
     it 'honors a zero refresh buffer and respects the provider lifetime over the configured default' do
-      missing = instance_double(Faraday::Response, success?: true, body: Legion::JSON.dump({ access_token: 'synthetic' }))
-      expired = instance_double(Faraday::Response, success?: true, body: Legion::JSON.dump({ access_token: 'synthetic', expires_in: 0 }))
+      missing = instance_double(Faraday::Response, success?: true, body: json_dump({ access_token: 'synthetic' }))
+      expired = instance_double(Faraday::Response, success?: true, body: json_dump({ access_token: 'synthetic', expires_in: 0 }))
       expect(Faraday).to receive(:post).twice.and_return(missing, expired)
       overrides = { agentic: { self: { identity: { entra: { token_ttl: 45, token_refresh_buffer: 0 } } } } }
       Legion::Settings.with_overlay(extensions: overrides, identity: { entra: { tenant_id: 'test' } }) do

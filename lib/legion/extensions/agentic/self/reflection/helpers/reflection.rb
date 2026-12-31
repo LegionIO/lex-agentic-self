@@ -10,7 +10,7 @@ module Legion
         module Reflection
           module Helpers
             module ReflectionFactory
-              module_function
+              extend self
 
               def new_reflection(category:, observation:, severity: :notable,
                                  metrics: {}, recommendation: :no_action, **)

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/logging'
 
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/snapshot_fields'
@@ -13,6 +13,7 @@ module Legion
           module Helpers
             class TraitModel
               extend Legion::Logging::Helper
+              include Legion::Logging::Helper
 
               attr_reader :traits, :observation_count, :history
 
@@ -58,6 +59,8 @@ module Legion
 
                 apply_observations(observations, limits[:trait_alpha])
                 @observation_count += 1
+                log.info { "action=personality_formed observations=#{@observation_count}" } if @observation_count == limits[:formation_threshold]
+                log.debug { "action=update_traits observed=#{observations.size} total=#{@observation_count}" }
                 record_snapshot(limits[:max_history])
                 true
               end
@@ -187,8 +190,6 @@ module Legion
                 @history = history
               end
 
-              private
-
               def checked_traits(values)
                 Legion::Extensions::Agentic::Self::SnapshotFields.object(value: values)
                 Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAITS.to_h do |trait|
@@ -196,7 +197,7 @@ module Legion
                 end
               end
 
-              def extract_observations(signals, mapping:, weights:, defaults:, threshold: nil)
+              def extract_observations(signals, mapping:, weights:, defaults:, threshold: nil, **)
                 observations = Hash.new { |h, k| h[k] = [] }
 
                 mapping.each do |signal_key, (trait, direction)|

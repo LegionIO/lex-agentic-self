@@ -6,7 +6,7 @@ require 'legion/extensions/agentic/self/identity/helpers/graph_token'
 RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::GraphToken do
   describe '.fetch' do
     it 'raises GraphTokenError on failure' do
-      stub_request = instance_double(Faraday::Response, success?: false,
+      stub_request = instance_double(Faraday::Response, success?: false, status: 401,
                                                         body:     { 'error_description' => 'invalid_client' })
       conn = instance_double(Faraday::Connection)
       allow(conn).to receive(:post).and_return(stub_request)
@@ -14,7 +14,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::GraphToken 
 
       expect do
         described_class.fetch(tenant_id: 't1', client_id: 'c1', client_secret: 's1')
-      end.to raise_error(described_class::GraphTokenError, 'invalid_client')
+      end.to raise_error(described_class::GraphTokenError, 'Graph token request failed (HTTP 401)')
     end
 
     it 'returns access_token on success' do

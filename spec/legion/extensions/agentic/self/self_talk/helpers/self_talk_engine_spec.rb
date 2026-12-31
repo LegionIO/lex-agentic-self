@@ -3,12 +3,12 @@
 RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::SelfTalkEngine do
   subject(:engine) { described_class.new }
 
-  def add_voice(name: 'TestVoice', type: :analyst, volume: 0.5)
+  def add_voice(name: 'TestVoice', type: :analyst, volume: 0.5, **)
     result = engine.register_voice(name: name, voice_type: type, volume: volume)
     result[:voice][:id]
   end
 
-  def add_dialogue(topic: 'Test topic')
+  def add_dialogue(topic: 'Test topic', **)
     result = engine.start_dialogue(topic: topic)
     result[:dialogue][:id]
   end

@@ -94,10 +94,10 @@ RSpec.describe Legion::Extensions::Agentic::Self::Session do
     10.times { session.observe_tick(tick_results: tick, observations: observations) }
     session.check_entropy(observations: observations)
     expect(session.reflect(tick_results: tick)).to include(reflections_generated: 1)
-    encoded = Legion::JSON.dump(session.snapshot)
+    encoded = json_dump(session.snapshot)
     expect(encoded).not_to include('do not retain this input', 'principal-a')
     restored = Legion::Extensions::Agentic::Self.session(agent_id: 'agent-a', identity: 'principal-a')
-    expect(restored.restore(snapshot: Legion::JSON.load(encoded))).to be(true)
+    expect(restored.restore(snapshot: json_load(encoded))).to be(true)
     expect(restored.snapshot).to eq(session.snapshot)
     expect(restored.cognitive_health).to eq(session.cognitive_health)
     expect(restored.observe_tick(tick_results: tick, observations: observations))

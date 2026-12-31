@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/llm'
-require 'legion/logging/helper'
+require 'legion/logging'
 require 'legion/json'
 require 'legion/json/helper'
 require 'legion/extensions/agentic/self/helpers/validation'
@@ -42,7 +42,7 @@ module Legion
               extend Legion::LLM::Helper
               extend Legion::JSON::Helper
 
-              module_function
+              extend self
 
               def available?(**)
                 connected = llm_connected?
@@ -56,10 +56,14 @@ module Legion
                 unless prompt.nil?
                   input_bytes = prompt.is_a?(String) ? prompt.bytesize : :unknown
                   log.unknown "action=gaia_llm_call source=lex-agentic-self operation=enhance api=chat input_bytes=#{input_bytes} " \
-                              "system_bytes=#{SYSTEM_PROMPT.bytesize}"
+                              "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize}"
                 end
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                response = llm_chat(message: prompt, system: SYSTEM_PROMPT, **request_options(phase: phase))
+                response = llm_chat(
+                  message: prompt,
+                  system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT,
+                  **request_options(phase: phase)
+                )
                 response_text(response: response, started: started, action: :enhance)
               rescue StandardError => e
                 handle_exception(e, level: :warn, handled: false, operation: :enhance)
@@ -71,10 +75,15 @@ module Legion
 
                 prompt = build_enhance_reflection_prompt(monitors_data: monitors_data, health_scores: health_scores)
                 log.unknown 'action=gaia_llm_call source=lex-agentic-self operation=enhance_reflection api=chat ' \
-                            "input_bytes=#{prompt.bytesize} system_bytes=#{SYSTEM_PROMPT.bytesize} " \
+                            "input_bytes=#{prompt.bytesize} " \
+                            "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize} " \
                             "monitors=#{Array(monitors_data).size} health_scores=#{health_scores.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                response = llm_chat(message: prompt, system: SYSTEM_PROMPT, **request_options(phase: 'reflection'))
+                response = llm_chat(
+                  message: prompt,
+                  system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT,
+                  **request_options(phase: 'reflection')
+                )
                 text = response_text(response: response, started: started, action: :enhance_reflection)
                 parse_enhance_reflection_response(text) if text
               rescue StandardError => e
@@ -93,9 +102,15 @@ module Legion
 
                 prompt = json_dump(evidence)
                 log.unknown 'action=gaia_llm_call source=lex-agentic-self operation=reflect_on_dream api=chat ' \
-                            "input_bytes=#{prompt.bytesize} system_bytes=#{DREAM_PROMPT.bytesize} admitted=#{evidence.values.sum(&:size)}"
+                            "input_bytes=#{prompt.bytesize} " \
+                            "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::DREAM_PROMPT.bytesize} " \
+                            "admitted=#{evidence.values.sum(&:size)}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                response = llm_chat(message: prompt, system: DREAM_PROMPT, **request_options(phase: 'dream_reflection'))
+                response = llm_chat(
+                  message: prompt,
+                  system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::DREAM_PROMPT,
+                  **request_options(phase: 'dream_reflection')
+                )
                 text = response_text(response: response, started: started, action: :dream_reflection)
                 parse_reflect_on_dream_response(text) if text
               rescue StandardError => e
@@ -103,7 +118,7 @@ module Legion
                 raise
               end
 
-              def request_options(phase:)
+              def request_options(phase:, **)
                 client = "lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}"
                 caller = {
                   extension: 'lex-agentic-self', mode: :reflection, phase: phase,
@@ -112,7 +127,6 @@ module Legion
                 }
                 { caller: caller, debate: false, tools: [], tool_choice: { mode: :none } }
               end
-              private_class_method :request_options
 
               def response_text(response:, started:, action:, **)
                 elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
@@ -125,9 +139,8 @@ module Legion
                 log.debug { "action=#{action} status=completed response_bytes=#{text.bytesize} elapsed_ms=#{elapsed}" }
                 text
               end
-              private_class_method :response_text
 
-              def build_enhance_reflection_prompt(monitors_data:, health_scores:)
+              def build_enhance_reflection_prompt(monitors_data:, health_scores:, **)
                 metrics_lines = format_monitors_data(monitors_data)
                 health_lines  = health_scores.map { |cat, score| "#{cat}: #{score.round(3)}" }.join("\n")
 
@@ -152,7 +165,6 @@ module Legion
                   IDENTITY: <observation>
                 PROMPT
               end
-              private_class_method :build_enhance_reflection_prompt
 
               def format_monitors_data(monitors_data)
                 return '' unless monitors_data.is_a?(Array)
@@ -169,11 +181,10 @@ module Legion
                   end
                 end.join("\n")
               end
-              private_class_method :format_monitors_data
 
               def parse_enhance_reflection_response(text)
                 observations = {}
-                CATEGORY_LABEL_MAP.each do |label, category_sym|
+                Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::CATEGORY_LABEL_MAP.each do |label, category_sym|
                   match = text.match(/^#{label}:\s*(.+)$/i)
                   observations[category_sym] = match.captures.first.strip if match
                 end
@@ -181,7 +192,6 @@ module Legion
                 log.debug { "action=parse_reflection matched=#{observations.size} categories=#{observations.keys.join(',')}" }
                 observations.empty? ? nil : { observations: observations }
               end
-              private_class_method :parse_enhance_reflection_response
 
               # GAIA supplies the screened text separately from raw phase results.
               # Provider IDs, trace payloads, counters and timings stay local.
@@ -214,7 +224,6 @@ module Legion
 
                 { reflection: match.captures.first.strip }
               end
-              private_class_method :parse_reflect_on_dream_response
             end
           end
         end

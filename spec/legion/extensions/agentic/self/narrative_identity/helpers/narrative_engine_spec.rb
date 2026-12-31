@@ -3,7 +3,7 @@
 RSpec.describe Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::NarrativeEngine do
   let(:engine) { described_class.new }
 
-  def add_ep(content: 'test event', type: :achievement, valence: 0.5, sig: 0.5, domain: 'test')
+  def add_ep(content: 'test event', type: :achievement, valence: 0.5, sig: 0.5, domain: 'test', **)
     engine.add_episode(
       content:           content,
       episode_type:      type,

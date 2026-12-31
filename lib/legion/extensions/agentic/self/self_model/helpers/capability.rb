@@ -84,8 +84,6 @@ module Legion
                 }
               end
 
-              private
-
               def prediction_probability(value)
                 return 1.0 if value == true
                 return 0.0 if value == false

@@ -11,7 +11,7 @@ module Legion
             class Dialogue
               attr_reader :id, :topic, :turns, :status, :conclusion, :created_at
 
-              def initialize(topic:)
+              def initialize(topic:, **)
                 @id         = SecureRandom.uuid
                 @topic      = topic
                 @turns      = []
@@ -20,11 +20,11 @@ module Legion
                 @created_at = Time.now.utc
               end
 
-              def add_turn!(voice_id:, content:, position: :clarify, strength: 0.5)
-                return false if @turns.size >= Constants::MAX_TURNS_PER_DIALOGUE
+              def add_turn!(voice_id:, content:, position: :clarify, strength: 0.5, **)
+                return false if @turns.size >= Legion::Extensions::Agentic::Self::SelfTalk::Helpers::Constants::MAX_TURNS_PER_DIALOGUE
                 return false unless active?
 
-                turn = DialogueTurn.new(
+                turn = Legion::Extensions::Agentic::Self::SelfTalk::Helpers::DialogueTurn.new(
                   dialogue_id: @id,
                   voice_id:    voice_id,
                   content:     content,
@@ -89,7 +89,7 @@ module Legion
               end
 
               def consensus_label
-                Constants.consensus_label(consensus_score)
+                Legion::Extensions::Agentic::Self::SelfTalk::Helpers::Constants.consensus_label(consensus_score)
               end
 
               def to_h

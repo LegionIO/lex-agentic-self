@@ -8,7 +8,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
     ]
   end
 
-  def reply(content:)
+  def reply(content:, **)
     Legion::LLM::Inference::Response.build(
       request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: content }, stop: { reason: :end_turn }
     )

@@ -40,7 +40,7 @@ module Legion
         def self.default_settings(**)
           {
             default_mode_network: { idle_interval: 30 }, narrative_identity: { decay_interval: 600 }, self_talk: { volume_decay_interval: 300 },
-            initiative:       { **INITIATIVE_BOUNDS, clarification_weight: 1.0, clarifications_enabled: true },
+            initiative:       { **Legion::Extensions::Agentic::Self::INITIATIVE_BOUNDS, clarification_weight: 1.0, clarifications_enabled: true },
             competence:       {
               max_history: Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_HISTORY,
               max_methods: Legion::Extensions::Agentic::Self::SelfModel::Helpers::Constants::MAX_CAPABILITIES,
@@ -60,7 +60,8 @@ module Legion
               },
               initial_mean: 0.5, initial_variance: 0.1, empty_entropy: 0.5,
               observation_alpha: 0.1, minimum_sigma: 0.1, deviation_scale: 3.0, low_entropy: 0.2, high_entropy: 0.7,
-              max_history: IDENTITY_HISTORY_LIMIT, trend_window: 10, trend_delta: 0.1, developing_at: 10, established_at: 100, mature_at: 1000
+              max_history: Legion::Extensions::Agentic::Self::IDENTITY_HISTORY_LIMIT, trend_window: 10, trend_delta: 0.1,
+              developing_at: 10, established_at: 100, mature_at: 1000
             },
             metacognition:    {
               max_snapshots: 50, snapshot_ttl: 30, history_limit: 10, health_trend_limit: 20, active_drive_limit: 3,
@@ -73,7 +74,7 @@ module Legion
               trait_alpha: 0.02, formation_threshold: 100, partner_signal_threshold: 0.3,
               low_threshold: 0.35, high_threshold: 0.65, trend_window: 10, min_samples: 5, trend_delta: 0.02, stability_scale: 10,
               max_history: Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::MAX_HISTORY,
-              signal_weights: SIGNAL_BASELINE.dup, partner_weights: PARTNER_BASELINE.dup
+              signal_weights: Legion::Extensions::Agentic::Self::SIGNAL_BASELINE.dup, partner_weights: Legion::Extensions::Agentic::Self::PARTNER_BASELINE.dup
             },
             reflection:       reflection_defaults,
             relationship_arc: {
@@ -88,7 +89,7 @@ module Legion
 
         def self.reflection_defaults(**)
           {
-            **DREAM_BOUNDS,
+            **Legion::Extensions::Agentic::Self::DREAM_BOUNDS,
             initial_category_score: 1.0, recent_limit: 10,
             severity_weights: { trivial: 0.1, notable: 0.4, significant: 0.7, critical: 1.0 },
             drop_thresholds: { notable: 0.1, significant: 0.25, critical: 0.4 },
@@ -103,7 +104,6 @@ module Legion
             budget_utilization: 0.9, mode_oscillation: 5, curiosity_penalty: 0.3, trend_samples: 5, min_trust_samples: 3
           }
         end
-        private_class_method :reflection_defaults
       end
     end
   end

@@ -129,30 +129,7 @@ module Legion
                 { success: true, seeded: seeded, total: capabilities.size }
               end
 
-              private
-
-              def build_entry(name:, module_name:, category:, **opts)
-                limits = Legion::Extensions::Agentic::Self.settings[:metacognition]
-                Legion::Extensions::Agentic::Self::Helpers::Validation.metacognition!(values: limits)
-                {
-                  name:                 name,
-                  module_name:          module_name,
-                  category:             category.to_s,
-                  description:          opts[:description],
-                  cognitive_concept:    opts[:cognitive_concept],
-                  metaphor_description: opts[:metaphor_description],
-                  build_batch:          opts[:build_batch],
-                  build_date:           Time.now.utc,
-                  status:               'active',
-                  health_score:         limits[:initial_health_score],
-                  spec_count:           opts.fetch(:spec_count, 0),
-                  spec_pass_count:      opts.fetch(:spec_pass_count, 0)
-                }
-              end
-
-              def store
-                @store ||= Legion::Extensions::Agentic::Self::Metacognition::Helpers::RegistryStore.new
-              end
+              include Legion::Extensions::Agentic::Self::Metacognition::Helpers::RegistryEntries
             end
           end
         end

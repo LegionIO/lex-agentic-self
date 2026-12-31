@@ -1,6 +1,15 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Autobiography do
+  it 'records an untagged episode without inventing a thread match' do
+    autobiography = described_class.new
+    thread = autobiography.create_thread(theme: :learning, domain: :general)
+    episode = autobiography.record_episode(description: 'Synthetic observation', domain: :general, tags: [])
+    expect(autobiography.episodes).to include(episode)
+    expect(thread.episode_ids).to be_empty
+    expect(episode.thread_ids).to be_empty
+  end
+
   let(:auto) { described_class.new }
 
   describe '#record_episode' do

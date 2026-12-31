@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/anchor/helpers/anchor_engine'
+
 require 'legion/logging'
 
 module Legion
@@ -10,6 +12,7 @@ module Legion
           module Runners
             module CognitiveAnchor
               include Legion::Logging::Helper
+
               extend self
 
               def create_anchor(anchor_type:, domain:, content:,
@@ -19,7 +22,7 @@ module Legion
                                         reference_value: reference_value, grip: grip, weight: weight)
                 log.debug { 'action=create_anchor status=created' }
                 { success: true, anchor: a.to_h }
-              rescue ArgumentError => e
+              rescue Legion::Extensions::Agentic::Self::Anchor::Helpers::ValidationError => e
                 handle_exception(e, level: :warn, operation: :create_anchor)
                 { success: false, error: e.message }
               end
@@ -31,7 +34,7 @@ module Legion
                                        length: length, flexibility: flexibility)
                 log.debug { 'action=create_chain status=created' }
                 { success: true, chain: c.to_h }
-              rescue ArgumentError => e
+              rescue Legion::Extensions::Agentic::Self::Anchor::Helpers::ValidationError => e
                 handle_exception(e, level: :warn, operation: :create_chain)
                 { success: false, error: e.message }
               end
@@ -42,7 +45,7 @@ module Legion
                 log.debug { "action=apply_bias shift=#{result[:shift]}" }
                 { success: true, anchor: result[:anchor].to_h,
                   original: result[:original], biased: result[:biased], shift: result[:shift] }
-              rescue ArgumentError => e
+              rescue Legion::Extensions::Agentic::Self::Anchor::Helpers::ValidationError => e
                 handle_exception(e, level: :warn, operation: :apply_bias)
                 { success: false, error: e.message }
               end
@@ -63,15 +66,7 @@ module Legion
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
-              private
-
-              def resolve_engine(engine)
-                engine || default_engine
-              end
-
-              def default_engine
-                @default_engine ||= Helpers::AnchorEngine.new
-              end
+              include Legion::Extensions::Agentic::Self::Anchor::Helpers::AnchorState
             end
           end
         end

@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.29
+**Version**: 0.1.30
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -210,10 +210,21 @@ or a change of active agent prevents export and restoration. A delayed flush
 acknowledgement leaves newer changes pending.
 
 Standalone callers retain the original private record format and supply their
-own store. For node fingerprints, Self uses the local Identity models in
-`legion-data`. Self registers its migration when the host loads the extension. A single
-transaction keeps the dimensions and the format marker consistent. Private
-sessions skip node fingerprint persistence.
+own store. For node fingerprints, Self owns named local Identity models using the native `legion-data` lifecycle and no-argument model binding. Self registers its existing migration when the host loads the extension. Existing legacy Array metadata retains its original standard-deviation representation; existing format-2 stores and fresh stores retain format 2. Writes are individually checked without transactions or rollback. A failed save returns false and may leave partial writes; retrying the same state completes those writes. Reads detect metadata changes but do not promise a coherent multirow snapshot. Private sessions skip node fingerprint persistence.
+
+## Local execution and helper interfaces
+
+Self disables fleet invocation and MCP exposure. Its five explicit timers remain local,
+with their existing intervals, maintenance switches and task flags. Implementation
+helpers live with their domain owners and are public Ruby methods; they do not become
+additional runner operations. Positional inputs remain compatible and keyword APIs
+accept extra context without forwarding caller overrides into inference requests.
+
+Query profiles, graphs, statistics and narrative payloads retain their established
+shapes. Action results use explicit success metadata where compatible. Personality's
+legacy `updated` acknowledgement is retained; `changed` reports whether observations
+actually changed the model. Closed or inactive dialogues cannot spend a turn-generation
+request or claim a stored turn.
 
 ## Reading Self logs
 
@@ -376,7 +387,7 @@ setting and restart the host.
 
 ## Dependencies
 
-The gem requires `legion-cache`, `legion-crypt >= 1.6.2`, `legion-data >= 1.11.12`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service.
+The gem requires `legion-cache`, `legion-crypt >= 1.6.2`, `legion-data >= 1.11.24`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service.
 
 Initiative selection uses `lex-agentic-affect`, `lex-agentic-learning`,
 `lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.7

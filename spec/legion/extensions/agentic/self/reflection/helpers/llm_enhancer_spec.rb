@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer do
-  def reply(content:)
+  def reply(content:, **)
     Legion::LLM::Inference::Response.build(
       request_id: 'request', conversation_id: 'reflection', message: { role: :assistant, content: content }, stop: { reason: :end_turn }
     )
@@ -14,7 +14,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       details = []
       allow(described_class.log).to receive(:debug) { |&block| details << block.call }
       data = { questions: ['What changed?', nil], observations: ['説明'] }
-      prompt = Legion::JSON.dump({ questions: ['What changed?'], observations: ['説明'] })
+      prompt = json_dump({ questions: ['What changed?'], observations: ['説明'] })
       text = 'REFLECTION: A changed observation'
       marker = "action=gaia_llm_call source=lex-agentic-self operation=reflect_on_dream api=chat input_bytes=#{prompt.bytesize} " \
                "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::DREAM_PROMPT.bytesize} admitted=2"
@@ -268,7 +268,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
 
     it 'sends only supplied evidence in a separate data message' do
       expect(Legion::LLM).to receive(:chat).with(hash_including(
-                                                   message: Legion::JSON.dump(dream_results[:evidence]), system: a_string_including('open question')
+                                                   message: json_dump(dream_results[:evidence]), system: a_string_including('open question')
                                                  )).and_return(fake_response)
       described_class.reflect_on_dream(dream_results: dream_results)
     end
