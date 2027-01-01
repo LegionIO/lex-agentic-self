@@ -49,7 +49,7 @@ module Legion
                 complete:  'Arc resolved and closed'
               }.freeze
 
-              module_function
+              extend self
 
               def label_for(labels_hash, value)
                 labels_hash.each do |range, label|

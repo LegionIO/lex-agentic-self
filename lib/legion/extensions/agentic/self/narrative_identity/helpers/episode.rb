@@ -38,7 +38,7 @@ module Legion
               end
 
               def significance_label
-                Constants::SIGNIFICANCE_LABELS.each do |entry|
+                Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::Constants::SIGNIFICANCE_LABELS.each do |entry|
                   range, label = entry.first
                   return label if range.cover?(@significance)
                 end

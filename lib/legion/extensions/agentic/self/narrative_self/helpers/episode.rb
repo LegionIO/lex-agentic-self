@@ -9,18 +9,18 @@ module Legion
         module NarrativeSelf
           module Helpers
             class Episode
-              include Constants
+              include Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants
 
               attr_reader :id, :description, :episode_type, :domain, :significance,
                           :emotional_valence, :tags, :created_at, :thread_ids
 
               def initialize(description:, episode_type: :insight, domain: :general,
-                             significance: nil, emotional_valence: 0.0, tags: [])
+                             significance: nil, emotional_valence: 0.0, tags: [], **)
                 @id                = SecureRandom.uuid
                 @description       = description
                 @episode_type      = episode_type
                 @domain            = domain
-                @significance      = significance || DEFAULT_SIGNIFICANCE
+                @significance      = significance || Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::DEFAULT_SIGNIFICANCE
                 @emotional_valence = emotional_valence.clamp(-1.0, 1.0)
                 @tags              = tags
                 @created_at        = Time.now.utc
@@ -28,20 +28,20 @@ module Legion
               end
 
               def boost(amount)
-                emotional_factor = @emotional_valence.abs * EMOTIONAL_BOOST
+                emotional_factor = @emotional_valence.abs * Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::EMOTIONAL_BOOST
                 @significance = [(@significance + amount + emotional_factor), 1.0].min
               end
 
               def decay
-                @significance = [(@significance - EPISODE_DECAY), 0.0].max
+                @significance = [(@significance - Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::EPISODE_DECAY), 0.0].max
               end
 
               def faded?
-                @significance < SIGNIFICANCE_FLOOR
+                @significance < Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::SIGNIFICANCE_FLOOR
               end
 
               def label
-                SIGNIFICANCE_LABELS.each do |range, lbl|
+                Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::SIGNIFICANCE_LABELS.each do |range, lbl|
                   return lbl if range.cover?(@significance)
                 end
                 :minor

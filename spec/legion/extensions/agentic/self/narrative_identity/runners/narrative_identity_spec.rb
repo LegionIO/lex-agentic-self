@@ -4,7 +4,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::NarrativeIdentity::Runners::Na
   let(:engine) { Legion::Extensions::Agentic::Self::NarrativeIdentity::Helpers::NarrativeEngine.new }
   let(:runner) { Object.new.extend(described_class) }
 
-  def record(content: 'did a thing', type: :achievement, valence: 0.5, sig: 0.6, domain: 'test')
+  def record(content: 'did a thing', type: :achievement, valence: 0.5, sig: 0.6, domain: 'test', **)
     runner.record_episode(
       content:           content,
       episode_type:      type,
@@ -37,6 +37,33 @@ RSpec.describe Legion::Extensions::Agentic::Self::NarrativeIdentity::Runners::Na
     it 'stores the episode in the engine' do
       result = record
       expect(engine.episodes.key?(result[:episode][:id])).to be true
+    end
+
+    it 'propagates an engine programming failure instead of reporting an operational fallback' do
+      [NoMethodError, TypeError, ArgumentError].each do |failure|
+        allow(engine).to receive(:add_episode).and_raise(failure, 'invalid engine operation')
+        expect { record }.to raise_error(failure, 'invalid engine operation')
+      end
+    end
+    it 'sanitizes private engine failures before native exception publication' do
+      marker = 'sensitive narrative fixture'
+      failing_engine = double('engine')
+      allow(failing_engine).to receive(:add_episode).and_raise(IOError, marker)
+      events = []
+      previous_writer = Legion::Logging.exception_writer
+      Legion::Logging.exception_writer = ->(event, **_options) { events << event }
+      allow(Legion::Logging).to receive(:async_producer?).and_return(false)
+      result = runner.record_episode(
+        content: 'private milestone', episode_type: :achievement, emotional_valence: 0.5,
+        significance: 0.6, domain: 'test', engine: failing_engine
+      )
+
+      expect(result[:success]).to be(false)
+      expect(result[:error]).not_to include(marker)
+      expect(events.size).to eq(1)
+      expect(events.first[:message]).not_to include(marker)
+      expect(events.first[:payload_summary].to_s).to include('IOError')
+      Legion::Logging.exception_writer = previous_writer
     end
   end
 

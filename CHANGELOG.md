@@ -1,5 +1,97 @@
 # Changelog
 
+## [0.1.33] - 2027-01-01
+
+### Changed
+- Use published Legion LLM 0.16.41's canonical `Legion::LLM.chat` for Reflection and SelfTalk. Leave eligible registered tool offers and bounded execution to core, retaining system prompts, service identity, disabled debate and completed typed response checks.
+- Accept completed server tool records alongside final assistant text while rejecting pending client calls and unfinished answers. Keep tool output separate from human evidence. Verify the release against the published core artifact without a pinned core companion.
+
+## [0.1.32] - 2026-12-31
+
+### Fixed
+- Restore the prior native LLM helper APIs and declared requirement after identifying that published 0.16.41 carries no-tools fields without enforcing them in its native tool loop. The earlier request-carriage checks do not establish execution safety or released-core compatibility.
+- Preserve complete response/readiness/refusal coverage and require the actual native tools-disabled predicate and empty dispatch-tool projection. Keep release qualification tied to the exact tested core artifact; do not treat the numeric floor as proof of enforcement.
+
+## [0.1.31] - 2026-12-31
+
+### Fixed
+- Use published LLM 0.16.41's canonical one-shot chat API with the existing system, service identity, disabled tool/debate controls and completed-response checks. Keep readiness failures visible and reject a missing message before a builder or inference call.
+- Verify all five enrichment requests through the real native request builder and executor construction with synthetic responses, without provider execution. Retain native Data 1.11.24 model binding and its explicit publication prerequisite.
+
+## [0.1.30] - 2026-12-31
+
+### Changed
+- Keep all five timers explicitly local and preserve the reviewed runner operation inventory while moving implementation helpers to their domain owners. Public Ruby helper access no longer relies on private visibility.
+- Preserve positional contracts and accept additive keyword context. Use native JSON/logging helpers and remove stale lint suppressions.
+- Use genuine Self-owned named Data models with native no-argument binding, without passing connections. Preserve legacy identity wire formats and report incomplete per-row saves truthfully, with idempotent retry and no transaction or rollback promise. Requires legion-data 1.11.24.
+
+### Fixed
+- Trace background state changes with bounded native metadata, keep inference-call events, and exclude dialogue/reflection/provider payloads from operational log messages.
+- Propagate unexpected programming errors separately from domain validation and operational failures. Do not claim generated turns for closed/inactive dialogues or observations for unsupported dimensions.
+- Keep token-cache snapshots isolated from caller mutation and handle untagged autobiographical episodes without a numeric/Boolean mismatch.
+
+## [0.1.29] - 2026-12-31
+
+### Fixed
+- Support the published Coldstart 0.1.7 imprint APIs without requiring its later bootstrap release. Remove its unnecessary CI/security companion and local Gemfile path substitution. Clarification still requires the native Coldstart enabled setting to be exactly true; missing, false and nonboolean values remain disabled.
+
+## [0.1.28] - 2026-12-31
+
+### Fixed
+- Preserve the existing absolute worker credential address through native Crypt logical writes, reads and deletion. Read native unwrapped data and report rejected deletion as false. Requires published legion-crypt 1.6.2.
+
+## [0.1.27] - 2026-12-31
+
+### Fixed
+- Store identity secrets through the native crypt owner at the existing absolute path, load declared dependencies directly, and accept additive helper keyword context.
+- Propagate programming failures through identity secrets and narrative operations while retaining sanitized operational failure reports and supported validation responses.
+- Use the native identity timer cancellation lifecycle without masking an unavailable required method.
+
+## [0.1.26] - 2026-12-30
+
+### Added
+- Accept scoped system questions through the existing initiative chooser's optional `questions:` input, retaining typed wonder subjects without human evidence. Existing human need admission and scoring remain unchanged.
+
+### Maintenance
+- Compile the SQLite development dependency on Ruby 4.1 previews to match the preview ABI; stable Ruby dependency resolution is unchanged. Run fresh-process client requires after normal Ruby/Bundler startup.
+
+## [0.1.25] - 2026-12-27
+
+### Maintenance
+- Test Self and its dependency audit against the same Legion LLM revision with bounded PDF extraction and no pdf-reader dependency. Preserve the existing runtime dependency minimums.
+
+## [0.1.24] - 2026-12-26
+
+### Fixed
+- Load complete logging defaults for standalone Self components, sanitize narrative and identity exception events, accept maintenance callback keyword context, and cancel disabled identity timers defensively.
+- Report inconclusive Graph lookups without treating them as worker deletion, and route LLM operation failures through native exception handling before re-raising.
+
+## [0.1.23] - 2026-12-24
+
+### Fixed
+- Report architecture, identity storage and narrative failures through the native exception handler. Keep provider and narrative error details out of structured events while preserving existing return values.
+
+## [0.1.22] - 2026-12-22
+
+### Added
+- Read the idle, narrative decay and voice decay intervals from `extensions.agentic.self`. Require positive whole seconds and retain the existing defaults. The Identity permissions remain independent.
+- Emit one native `unknown` event with `action=gaia_llm_call` before each Reflection and SelfTalk chat. Include message and system byte counts without prompt content. Skipped calls emit no call event.
+- Report eligible initiative candidates, feedback and check counts, selected reasons and abstentions. Log scoped tick measurements, entropy deferrals, and accepted dream categories.
+- Trace direct runners and actor decisions through the native logger. Report reflection and dialogue model sizes, elapsed times and rejected responses. Record identity maintenance admission, skipped work and totals.
+
+## [0.1.21] - 2026-12-22
+
+### Added
+- Select one unresolved question during active imprinting. Prioritize a choice about an approved local reference for a supported need, then rank tentative readings by relevance, confidence and uncertainty. Only the selected fact ID leaves Self.
+- Respect the live Coldstart switch and the new `extensions.agentic.self.initiative.clarifications_enabled` setting. Requires `lex-coldstart` 0.1.8 or later.
+- Compare successive human judgments of verified work in the same domain and scope. When two methods tie, consistent positive feedback can favor an eligible clarification. Missing judgments carry no score.
+- Let mechanical dream reflection nominate an existing check or question by category and index. The host can forward that selection without copying reflection prose into a job.
+
+### Fixed
+- Accept only completed assistant text without tool calls in SelfTalk and Reflection. Failed, filtered or truncated replies cannot replace local observations, dream reflections, dialogue turns or conclusions.
+- Disable automatic identity maintenance by default. Credential refresh requires `rotation_enabled: true` and orphan checks require `orphan_check_enabled: true` in `extensions.agentic.self.identity.entra`. Both timers recheck permission and Data connectivity before dispatch.
+- Keep workers active after denied, throttled or transient directory failures. Only HTTP 404 or an explicitly disabled owner on a successful lookup can trigger an automatic pause.
+
 ## [0.1.20] - 2026-12-22
 
 ### Fixed

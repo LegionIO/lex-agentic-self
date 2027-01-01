@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/snapshot_fields'
 
@@ -10,7 +12,31 @@ module Legion
         module Personality
           module Helpers
             class TraitModel
+              extend Legion::Logging::Helper
+              include Legion::Logging::Helper
+
               attr_reader :traits, :observation_count, :history
+
+              # Compare successive judgments about one method. The caller
+              # supplies only verified, attributed outcomes in chronological
+              # order. No default trait or general contact fills a missing vote.
+              def self.benefit_pattern(outcomes:, **)
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
+                window = limits[:trend_window]
+                sample = outcomes.is_a?(Array) ? outcomes.last(window) : []
+                count = sample.size
+                result = { window: window, observations: count, comparisons: [count - 1, 0].max }
+                if count < limits[:min_samples] || !sample.all? { |value| [true, false].include?(value) }
+                  log.debug { "action=benefit_pattern status=unavailable observations=#{count} minimum=#{limits[:min_samples]}" }
+                  return result.merge(status: :unavailable)
+                end
+
+                agreements = sample.each_cons(2).count { |left, right| left == right }
+                log.debug { "action=benefit_pattern status=measured observations=#{count} agreements=#{agreements} comparisons=#{result[:comparisons]}" }
+                result.merge(status: :measured, agreements: agreements, consistency: agreements.fdiv(result[:comparisons]),
+                             helpful: sample.count(true), latest_helpful: sample.last)
+              end
 
               def initialize(**)
                 limits = Legion::Extensions::Agentic::Self.settings[:personality]
@@ -33,6 +59,8 @@ module Legion
 
                 apply_observations(observations, limits[:trait_alpha])
                 @observation_count += 1
+                log.info { "action=personality_formed observations=#{@observation_count}" } if @observation_count == limits[:formation_threshold]
+                log.debug { "action=update_traits observed=#{observations.size} total=#{@observation_count}" }
                 record_snapshot(limits[:max_history])
                 true
               end
@@ -162,8 +190,6 @@ module Legion
                 @history = history
               end
 
-              private
-
               def checked_traits(values)
                 Legion::Extensions::Agentic::Self::SnapshotFields.object(value: values)
                 Legion::Extensions::Agentic::Self::Personality::Helpers::Constants::TRAITS.to_h do |trait|
@@ -171,7 +197,7 @@ module Legion
                 end
               end
 
-              def extract_observations(signals, mapping:, weights:, defaults:, threshold: nil)
+              def extract_observations(signals, mapping:, weights:, defaults:, threshold: nil, **)
                 observations = Hash.new { |h, k| h[k] = [] }
 
                 mapping.each do |signal_key, (trait, direction)|

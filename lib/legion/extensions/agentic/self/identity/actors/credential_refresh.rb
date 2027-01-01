@@ -10,9 +10,12 @@ module Legion
         module Identity
           module Actor
             class CredentialRefresh < Legion::Extensions::Actors::Every
+              def remote_invocable? = false
+
               include Legion::Extensions::Agentic::Self::Identity::Helpers::Maintenance
 
               def runner_function
+                log.debug { 'action=select_job function=credential_refresh_cycle' }
                 'credential_refresh_cycle'
               end
 
@@ -22,6 +25,8 @@ module Legion
 
                 interval
               end
+
+              def maintenance_switch = :rotation_enabled
             end
           end
         end

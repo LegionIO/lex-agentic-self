@@ -11,7 +11,7 @@ module Legion
             class OutcomeEvent
               attr_reader :id, :domain, :outcome_type, :source, :magnitude, :attribution, :timestamp
 
-              def initialize(domain:, outcome_type:, source: :mastery, magnitude: 1.0, attribution: :full_agency)
+              def initialize(domain:, outcome_type:, source: :mastery, magnitude: 1.0, attribution: :full_agency, **)
                 @id          = SecureRandom.uuid
                 @domain      = domain
                 @outcome_type = outcome_type
@@ -26,7 +26,7 @@ module Legion
               end
 
               def attributed_magnitude
-                level = Constants::ATTRIBUTION_LEVELS[@attribution] || 0.5
+                level = Legion::Extensions::Agentic::Self::Agency::Helpers::Constants::ATTRIBUTION_LEVELS[@attribution] || 0.5
                 @magnitude * level
               end
 

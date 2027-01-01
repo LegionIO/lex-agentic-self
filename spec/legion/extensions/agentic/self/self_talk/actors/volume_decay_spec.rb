@@ -1,17 +1,6 @@
 # frozen_string_literal: true
 
-module Legion
-  module Extensions
-    module Actors
-      class Every # rubocop:disable Lint/EmptyClass
-      end
-    end
-  end
-end
-
-$LOADED_FEATURES << 'legion/extensions/actors/every'
-
-require_relative '../../../../../../../lib/legion/extensions/agentic/self/self_talk/actors/volume_decay'
+require 'legion/extensions/agentic/self/self_talk/actors/volume_decay'
 
 RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Actor::VolumeDecay do
   subject(:actor) { described_class.new }

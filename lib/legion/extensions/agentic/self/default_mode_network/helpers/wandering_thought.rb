@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'securerandom'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,12 +9,13 @@ module Legion
         module DefaultModeNetwork
           module Helpers
             class WanderingThought
-              include Constants
+              include Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants
 
               attr_reader :id, :seed, :association_chain, :domain, :thought_type, :created_at
               attr_accessor :salience
 
-              def initialize(seed:, association_chain:, domain:, thought_type:, salience: Constants::DEFAULT_SALIENCE)
+              def initialize(seed:, association_chain:, domain:, thought_type:,
+                             salience: Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::DEFAULT_SALIENCE, **)
                 @id               = SecureRandom.uuid
                 @seed             = seed
                 @association_chain = Array(association_chain)
@@ -22,20 +25,22 @@ module Legion
                 @created_at       = Time.now.utc
               end
 
-              def boost_salience(amount = Constants::SALIENCE_ALPHA)
+              def boost_salience(amount = Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::SALIENCE_ALPHA)
                 @salience = [@salience + amount.to_f, 1.0].min
               end
 
               def decay
-                @salience = [@salience - Constants::THOUGHT_DECAY, Constants::THOUGHT_SALIENCE_FLOOR].max
+                @salience = [@salience - Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::THOUGHT_DECAY, Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::THOUGHT_SALIENCE_FLOOR].max
               end
 
               def faded?
-                @salience <= Constants::THOUGHT_SALIENCE_FLOOR
+                @salience <= Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::THOUGHT_SALIENCE_FLOOR
               end
 
               def label
-                Constants::SALIENCE_LABELS.each { |range, lbl| return lbl if range.cover?(@salience) }
+                Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::SALIENCE_LABELS.each do |range, lbl|
+                  return lbl if range.cover?(@salience)
+                end
                 :fleeting
               end
 

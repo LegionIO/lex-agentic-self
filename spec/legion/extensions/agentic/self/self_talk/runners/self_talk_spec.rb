@@ -5,12 +5,12 @@ require 'legion/extensions/agentic/self/self_talk/client'
 RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Runners::SelfTalk do
   let(:client) { Legion::Extensions::Agentic::Self::SelfTalk::Client.new }
 
-  def register_voice(name: 'Test', type: :analyst)
+  def register_voice(name: 'Test', type: :analyst, **)
     result = client.register_voice(name: name, voice_type: type)
     result[:voice][:id]
   end
 
-  def start_dialogue(topic: 'Test topic')
+  def start_dialogue(topic: 'Test topic', **)
     result = client.start_dialogue(topic: topic)
     result[:dialogue][:id]
   end

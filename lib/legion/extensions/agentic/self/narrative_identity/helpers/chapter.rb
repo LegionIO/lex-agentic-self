@@ -12,7 +12,7 @@ module Legion
               attr_reader :id, :title, :label, :episode_ids, :start_time
               attr_accessor :end_time
 
-              def initialize(title:, label:, episode_ids: nil, start_time: nil, end_time: nil, id: nil)
+              def initialize(title:, label:, episode_ids: nil, start_time: nil, end_time: nil, id: nil, **)
                 @id          = id || SecureRandom.uuid
                 @title       = title
                 @label       = label

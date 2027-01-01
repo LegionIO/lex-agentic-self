@@ -13,7 +13,7 @@ module Legion
                           :emotional_charge, :created_at
 
               def initialize(content:, intensity: 0.5, beat_type: :rising_action,
-                             domain: :general, emotional_charge: 0.0)
+                             domain: :general, emotional_charge: 0.0, **)
                 @beat_id        = SecureRandom.uuid
                 @content        = content
                 @intensity      = intensity.clamp(0.0, 1.0)
@@ -36,19 +36,17 @@ module Legion
               end
 
               def climactic?
-                @beat_type == :climax || @intensity >= Constants::CLIMAX_THRESHOLD
+                @beat_type == :climax || @intensity >= Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::Constants::CLIMAX_THRESHOLD
               end
 
               def resolving?
                 %i[falling_action resolution denouement].include?(@beat_type)
               end
 
-              private
-
               def validate_beat_type(type)
-                return type if Constants::BEAT_TYPES.include?(type)
+                return type if Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::Constants::BEAT_TYPES.include?(type)
 
-                Constants::BEAT_TYPES.first
+                Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::Constants::BEAT_TYPES.first
               end
             end
           end

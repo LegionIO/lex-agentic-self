@@ -14,8 +14,16 @@ RSpec.describe Legion::Extensions::Agentic::Self::Architecture::Runners::Cogniti
       expect(result[:subsystem][:name]).to eq(:perception_hub)
     end
 
+    it 'propagates an unexpected engine ArgumentError instead of hiding a programming fault' do
+      allow(runner.engine).to receive(:register_subsystem).and_raise(ArgumentError, 'unexpected keyword')
+      expect { runner.register_architecture_subsystem(name: :example, subsystem_type: :cognition) }
+        .to raise_error(ArgumentError, 'unexpected keyword')
+    end
+
     it 'returns error status for duplicate subsystem' do
       runner.register_architecture_subsystem(name: :dup_sub, subsystem_type: :cognition)
+      expect(runner).to receive(:handle_exception).with(an_instance_of(Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError),
+                                                        level: :warn, operation: :register_architecture_subsystem)
       result = runner.register_architecture_subsystem(name: :dup_sub, subsystem_type: :memory)
       expect(result[:status]).to eq(:error)
       expect(result[:message]).to include('already registered')
@@ -43,6 +51,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Architecture::Runners::Cogniti
     end
 
     it 'returns error for unknown subsystem' do
+      expect(runner).to receive(:handle_exception).with(an_instance_of(Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError),
+                                                        level: :warn, operation: :create_architecture_connection)
       result = runner.create_architecture_connection(source_name: :ghost, target_name: :tgt)
       expect(result[:status]).to eq(:error)
     end
@@ -57,6 +67,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Architecture::Runners::Cogniti
     end
 
     it 'returns error for unknown subsystem' do
+      expect(runner).to receive(:handle_exception).with(an_instance_of(Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError),
+                                                        level: :warn, operation: :activate_architecture_subsystem)
       result = runner.activate_architecture_subsystem(name: :missing)
       expect(result[:status]).to eq(:error)
     end
@@ -71,6 +83,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Architecture::Runners::Cogniti
     end
 
     it 'returns error for unknown subsystem' do
+      expect(runner).to receive(:handle_exception).with(an_instance_of(Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError),
+                                                        level: :warn, operation: :degrade_architecture_subsystem)
       result = runner.degrade_architecture_subsystem(name: :missing)
       expect(result[:status]).to eq(:error)
     end

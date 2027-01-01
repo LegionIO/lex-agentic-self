@@ -3,7 +3,7 @@
 RSpec.describe Legion::Extensions::Agentic::Self::Anosognosia::Helpers::AnosognosiaEngine do
   subject(:engine) { described_class.new }
 
-  def register_deficit(engine, domain: :language, deficit_type: :knowledge, severity: 0.6, acknowledged: false)
+  def register_deficit(engine, domain: :language, deficit_type: :knowledge, severity: 0.6, acknowledged: false, **)
     engine.register_deficit(domain: domain, deficit_type: deficit_type, severity: severity, acknowledged: acknowledged)
   end
 

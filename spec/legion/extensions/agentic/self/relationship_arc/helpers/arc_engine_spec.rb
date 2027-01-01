@@ -155,7 +155,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcE
         hosted.add_milestone(type: :first_interaction, description: 'Hello', significance: 0.8)
         expect(persistence).to receive(:snapshot_entry).with(identity: 'partner-1', payload: a_kind_of(Hash),
                                                              tags: %w[bond relationship_arc]) do |identity:, payload:, tags:|
-          { content: Legion::JSON.dump(payload.merge(identity: identity, identity_key: identity_tag, agent_tag: agent_tag)),
+          { content: json_dump(payload.merge(identity: identity, identity_key: identity_tag, agent_tag: agent_tag)),
             tags: tags + [identity_tag, agent_tag], access_scope: 'private', source_channel: 'gaia', identity_principal_id: nil }
         end
         entry = hosted.to_apollo_entries.first
@@ -184,11 +184,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcE
 
       it 'declines data for another owner or a revocation during the read' do
         state = { agent_id: 'partner-1', identity: 'other', milestones: [], current_chapter: :deepening }
-        allow(persistence).to receive(:entries_for).and_return([{ content: Legion::JSON.dump(state) }])
+        allow(persistence).to receive(:entries_for).and_return([{ content: json_dump(state) }])
         expect(hosted.from_apollo(store: store)).to be(false)
         allow(persistence).to receive(:entries_for) do
           allow(registry).to receive(:blocked?).and_return(true)
-          [{ content: Legion::JSON.dump(state.merge(identity: 'partner-1')) }]
+          [{ content: json_dump(state.merge(identity: 'partner-1')) }]
         end
         expect(hosted.from_apollo(store: store)).to be(false)
         expect(hosted.current_chapter).to eq(:formative)
@@ -202,10 +202,10 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcE
     it 'declines malformed milestones and chapters before mutating state' do
       engine.add_milestone(type: :first_interaction, description: 'Hello', significance: 0.8)
       before = engine.to_h
-      state = Legion::JSON.load(engine.to_apollo_entries.first[:content])
+      state = json_load(engine.to_apollo_entries.first[:content])
       [state.merge(current_chapter: 'alien'), state.merge(milestones: [nil]),
        state.merge(milestones: [state[:milestones].first.merge(created_at: 'invalid')])].each do |invalid|
-        allow(mock_store).to receive(:query).and_return(success: true, results: [{ content: Legion::JSON.dump(invalid) }])
+        allow(mock_store).to receive(:query).and_return(success: true, results: [{ content: json_dump(invalid) }])
         expect(engine).to receive(:handle_exception).with(an_instance_of(IOError), level: :warn, operation: :restore_relationship_arc,
                                                                                source_class: Legion::Extensions::Agentic::Self::InvalidSnapshot.name)
         expect(engine.from_apollo(store: mock_store)).to be(false)
@@ -259,7 +259,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcE
     it 'includes milestones_today for milestones added today' do
       engine.add_milestone(type: :first_interaction, description: 'today', significance: 0.9)
       entries = engine.to_apollo_entries
-      parsed = Legion::JSON.load(entries.first[:content])
+      parsed = json_load(entries.first[:content])
       expect(parsed).to have_key(:milestones_today)
       expect(parsed[:milestones_today].size).to eq(1)
     end
@@ -271,7 +271,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcE
       )
       engine.instance_variable_get(:@milestones) << ms
       entries = engine.to_apollo_entries
-      parsed = Legion::JSON.load(entries.first[:content])
+      parsed = json_load(entries.first[:content])
       expect(parsed[:milestones_today]).to eq([])
     end
   end

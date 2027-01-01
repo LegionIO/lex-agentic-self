@@ -43,15 +43,44 @@ module Legion
                 (0.0...0.2) => :conflict
               }.freeze
 
-              module_function
+              VOICE_BANK = {
+                critic:     [
+                  { content: 'What could go wrong with this approach?', position: :challenge },
+                  { content: 'Are we overlooking any risks here?', position: :challenge },
+                  { content: 'This needs more careful consideration.', position: :caution }
+                ],
+                advocate:   [
+                  { content: 'This aligns with our core values.', position: :support },
+                  { content: 'The potential benefits outweigh the risks.', position: :support },
+                  { content: 'We should move forward with this.', position: :affirm }
+                ],
+                explorer:   [
+                  { content: 'What alternatives have we not considered?', position: :explore },
+                  { content: 'There may be an unconventional approach here.', position: :explore },
+                  { content: 'Let us examine this from another angle.', position: :clarify }
+                ],
+                pragmatist: [
+                  { content: 'What is the simplest path forward?', position: :simplify },
+                  { content: 'Focus on what is actionable now.', position: :prioritize },
+                  { content: 'We need concrete next steps.', position: :clarify }
+                ]
+              }.freeze
+
+              VOICE_BANK_GENERIC = [
+                { content: 'Let us think this through carefully.', position: :clarify },
+                { content: 'More reflection is needed on this topic.', position: :clarify },
+                { content: 'What do we know for certain here?', position: :clarify }
+              ].freeze
+
+              extend self
 
               def dominance_label(volume)
-                DOMINANCE_LABELS.each { |range, label| return label if range.cover?(volume) }
+                Legion::Extensions::Agentic::Self::SelfTalk::Helpers::Constants::DOMINANCE_LABELS.each { |range, label| return label if range.cover?(volume) }
                 :silent
               end
 
               def consensus_label(score)
-                CONSENSUS_LABELS.each { |range, label| return label if range.cover?(score) }
+                Legion::Extensions::Agentic::Self::SelfTalk::Helpers::Constants::CONSENSUS_LABELS.each { |range, label| return label if range.cover?(score) }
                 :conflict
               end
             end

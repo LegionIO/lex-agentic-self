@@ -1,43 +1,75 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/architecture/helpers/errors'
+
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
       module Self
         module Architecture
           module Helpers
+            module SubsystemState
+              include Legion::Logging::Helper
+
+              def engine
+                @engine ||= Legion::Extensions::Agentic::Self::Architecture::Helpers::ArchitectureEngine.new
+              end
+
+              def label_for_health(health)
+                Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::HEALTH_LABELS.each do |range, label|
+                  return label if range.cover?(health)
+                end
+                :critical
+              end
+            end
+
             class ArchitectureEngine
-              include Constants
+              include Legion::Logging::Helper
+
+              include Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants
 
               def initialize
                 @subsystems  = {}
                 @connections = {}
               end
 
-              def register_subsystem(name:, subsystem_type:, health: Constants::DEFAULT_HEALTH)
-                unless Constants::SUBSYSTEM_TYPES.include?(subsystem_type.to_sym)
-                  raise ArgumentError,
-                        "invalid subsystem_type: #{subsystem_type.inspect}, must be one of #{Constants::SUBSYSTEM_TYPES}"
+              def register_subsystem(name:, subsystem_type:, health: Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::DEFAULT_HEALTH, **)
+                log.debug { "action=register_subsystem existing=#{@subsystems.size}" }
+                unless Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::SUBSYSTEM_TYPES.include?(subsystem_type.to_sym)
+                  raise Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError,
+                        "invalid subsystem_type: #{subsystem_type.inspect}, must be one of #{Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::SUBSYSTEM_TYPES}"
                 end
-                raise ArgumentError, "subsystem '#{name}' already registered" if @subsystems.key?(name.to_sym)
-                raise ArgumentError, "max subsystems (#{Constants::MAX_SUBSYSTEMS}) reached" if @subsystems.size >= Constants::MAX_SUBSYSTEMS
+                if @subsystems.key?(name.to_sym)
+                  raise Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError,
+                        "subsystem '#{name}' already registered"
+                end
+                if @subsystems.size >= Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::MAX_SUBSYSTEMS
+                  raise Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError,
+                        "max subsystems (#{Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::MAX_SUBSYSTEMS}) reached"
+                end
 
-                subsystem = Subsystem.new(name: name, subsystem_type: subsystem_type, health: health)
+                subsystem = Legion::Extensions::Agentic::Self::Architecture::Helpers::Subsystem.new(name: name, subsystem_type: subsystem_type, health: health)
                 @subsystems[subsystem.name] = subsystem
                 subsystem
               end
 
-              def create_connection(source_name:, target_name:, connection_type: :informational, weight: 0.5)
-                unless Constants::CONNECTION_TYPES.include?(connection_type.to_sym)
-                  raise ArgumentError,
-                        "invalid connection_type: #{connection_type.inspect}, must be one of #{Constants::CONNECTION_TYPES}"
+              def create_connection(source_name:, target_name:, connection_type: :informational, weight: 0.5, **)
+                log.debug { "action=create_connection existing=#{@connections.size}" }
+                unless Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::CONNECTION_TYPES.include?(connection_type.to_sym)
+                  raise Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError,
+                        "invalid connection_type: #{connection_type.inspect}, must be one of #{Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::CONNECTION_TYPES}"
                 end
-                raise ArgumentError, "max connections (#{Constants::MAX_CONNECTIONS}) reached" if @connections.size >= Constants::MAX_CONNECTIONS
+                if @connections.size >= Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::MAX_CONNECTIONS
+                  raise Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError,
+                        "max connections (#{Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::MAX_CONNECTIONS}) reached"
+                end
 
                 source = find_subsystem!(source_name)
                 target = find_subsystem!(target_name)
 
-                conn = Connection.new(
+                conn = Legion::Extensions::Agentic::Self::Architecture::Helpers::Connection.new(
                   source_id:       source.id,
                   target_id:       target.id,
                   connection_type: connection_type,
@@ -47,7 +79,7 @@ module Legion
                 conn
               end
 
-              def activate_subsystem(name:)
+              def activate_subsystem(name:, **)
                 subsystem = find_subsystem!(name)
                 subsystem.activate!
 
@@ -59,19 +91,19 @@ module Legion
                 { name: subsystem.name, status: subsystem.status, health: subsystem.health }
               end
 
-              def degrade_subsystem(name:)
+              def degrade_subsystem(name:, **)
                 subsystem = find_subsystem!(name)
                 subsystem.degrade!
                 { name: subsystem.name, status: subsystem.status, health: subsystem.health }
               end
 
-              def recover_subsystem(name:)
+              def recover_subsystem(name:, **)
                 subsystem = find_subsystem!(name)
                 subsystem.recover!
                 { name: subsystem.name, status: subsystem.status, health: subsystem.health }
               end
 
-              def subsystem_status(name:)
+              def subsystem_status(name:, **)
                 find_subsystem!(name).to_h
               end
 
@@ -83,14 +115,14 @@ module Legion
                 @subsystems.values.select(&:bottlenecked?)
               end
 
-              def connections_for(name:)
+              def connections_for(name:, **)
                 subsystem = find_subsystem!(name)
                 @connections.values.select do |c|
                   c.source_id == subsystem.id || c.target_id == subsystem.id
                 end
               end
 
-              def downstream(name:, max_depth: 5)
+              def downstream(name:, max_depth: 5, **)
                 start   = find_subsystem!(name)
                 visited = bfs_visited(start.id, max_depth)
                 visited.keys.filter_map { |sid| subsystem_by_id(sid) }.reject { |s| s.id == start.id }
@@ -111,7 +143,8 @@ module Legion
               end
 
               def decay_all
-                @subsystems.each_value { |s| s.degrade!(Constants::HEALTH_DECAY) }
+                log.debug { "action=decay_subsystems count=#{@subsystems.size}" }
+                @subsystems.each_value { |s| s.degrade!(Legion::Extensions::Agentic::Self::Architecture::Helpers::Constants::HEALTH_DECAY) }
                 { decayed: @subsystems.size }
               end
 
@@ -125,11 +158,9 @@ module Legion
                 }
               end
 
-              private
-
               def find_subsystem!(name)
                 @subsystems.fetch(name.to_sym) do
-                  raise ArgumentError, "subsystem '#{name}' not found"
+                  raise Legion::Extensions::Agentic::Self::Architecture::Helpers::ValidationError, "subsystem '#{name}' not found"
                 end
               end
 

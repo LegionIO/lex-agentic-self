@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/logging'
 require 'legion/extensions/agentic/self/self_talk/helpers/constants'
 require 'legion/extensions/agentic/self/self_talk/helpers/inner_voice'
 require 'legion/extensions/agentic/self/self_talk/helpers/dialogue_turn'
@@ -21,8 +21,6 @@ module Legion
             def initialize(**)
               @engine = Legion::Extensions::Agentic::Self::SelfTalk::Helpers::SelfTalkEngine.new
             end
-
-            private
 
             attr_reader :engine
           end

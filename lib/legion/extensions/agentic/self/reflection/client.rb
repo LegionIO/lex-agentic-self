@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/logging'
 require 'legion/extensions/agentic/self/reflection/helpers/constants'
 require 'legion/extensions/agentic/self/reflection/helpers/reflection'
 require 'legion/extensions/agentic/self/reflection/helpers/reflection_store'

@@ -12,12 +12,12 @@ module Legion
       module Self
         module NarrativeSelf
           class Client
-            include Runners::NarrativeSelf
+            include Legion::Extensions::Agentic::Self::NarrativeSelf::Runners::NarrativeSelf
 
             attr_reader :autobiography
 
             def initialize(autobiography: nil, **)
-              @autobiography = autobiography || Helpers::Autobiography.new
+              @autobiography = autobiography || Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Autobiography.new
             end
           end
         end

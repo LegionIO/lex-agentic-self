@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/logging/helper'
+require 'legion/logging'
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/metacognition/helpers/constants'
 
@@ -13,7 +13,7 @@ module Legion
             module SelfModel
               extend Legion::Logging::Helper
 
-              module_function
+              extend self
 
               def build(subsystem_states: {}, tick_results: {}, **)
                 loaded = discover_loaded_extensions

@@ -7,7 +7,7 @@ module Legion
         module Metacognition
           module Helpers
             module NarratorBridge
-              module_function
+              extend self
 
               def narrate_self_model(model)
                 parts = []
@@ -49,7 +49,7 @@ module Legion
                 parts << "Running #{cognitive[:phases_run]} phases per tick." if cognitive[:phases_run]
 
                 if cognitive[:health]
-                  label = SelfModel.health_label(cognitive[:health])
+                  label = Legion::Extensions::Agentic::Self::Metacognition::Helpers::SelfModel.health_label(cognitive[:health])
                   parts << "Cognitive health: #{label} (#{(cognitive[:health] * 100).round}%)."
                 end
 

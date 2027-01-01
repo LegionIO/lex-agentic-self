@@ -9,7 +9,7 @@ module Legion
         class InvalidSnapshot < ArgumentError; end
 
         module SnapshotFields
-          module_function
+          extend self
 
           def object(value:, **)
             raise Legion::Extensions::Agentic::Self::InvalidSnapshot, 'invalid self snapshot object' unless value.is_a?(Hash)

@@ -160,18 +160,37 @@ RSpec.describe Legion::Extensions::Agentic::Self, 'settings' do
       result[:source] == :mechanical && !Legion::LLM.started?
     RUBY
     checks = {
-      'identity'      => 'Legion::Extensions::Agentic::Self::Identity::Client.new.identity_status[:maturity] == :nascent',
-      'metacognition' => 'Legion::Extensions::Agentic::Self::Metacognition::Client.new.introspect[:cognitive][:status] == :no_tick_data',
-      'personality'   => 'Legion::Extensions::Agentic::Self::Personality::Client.new.personality_profile[:traits][:openness] == 0.5',
-      'self_model'    => 'Legion::Extensions::Agentic::Self::SelfModel::Client.new.add_self_knowledge(name: "test")[:state] == :ignorant',
-      'reflection'    => 'Legion::Extensions::Agentic::Self::Reflection::Client.new.reflect(tick_results: {})[:cognitive_health] == 1.0',
-      'self_talk'     => "begin\n#{dialogue}\nend"
+      'agency'                   => 'Legion::Extensions::Agentic::Self::Agency::Client.new.agency_stats[:success] == true',
+      'anchor'                   => 'Legion::Extensions::Agentic::Self::Anchor::Client.new.create_anchor(anchor_type: :belief, ' \
+                                    'domain: :test, content: "synthetic")[:success] == true',
+      'anosognosia'              => 'Legion::Extensions::Agentic::Self::Anosognosia::Client.new.register_deficit(domain: :test, ' \
+                                    'deficit_type: :knowledge, severity: 0.5)[:registered] == true',
+      'architecture'             => 'Legion::Extensions::Agentic::Self::Architecture::Client.new.register_architecture_subsyste' \
+                                    'm(name: :synthetic, subsystem_type: :cognition)[:status] == :registered',
+      'default_mode_network'     => 'Legion::Extensions::Agentic::Self::DefaultModeNetwork::Client.new.generate_idle_thought[:success] == true',
+      'fingerprint'              => 'Legion::Extensions::Agentic::Self::Fingerprint::Client.new.record_observation(category: :a' \
+                                    'ccuracy, value: 0.5)[:status] == :recorded',
+      'metacognitive_monitoring' => 'Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Client.new.record_judgment(typ' \
+                                    'e: :confidence_rating, domain: :test)[:success] == true',
+      'narrative_arc'            => 'Legion::Extensions::Agentic::Self::NarrativeArc::Client.new.create_arc(title: "synthetic")[:success] == true',
+      'narrative_identity'       => 'Legion::Extensions::Agentic::Self::NarrativeIdentity::Client.new.record_episode(content: "' \
+                                    'synthetic", episode_type: :discovery, emotional_valence: 0.0, significance: 0.5, domain: :' \
+                                    'test)[:success] == true',
+      'narrative_self'           => 'Legion::Extensions::Agentic::Self::NarrativeSelf::Client.new.record_narrative_self_episode' \
+                                    '(description: "synthetic")[:success] == true',
+      'relationship_arc'         => 'Legion::Extensions::Agentic::Self::RelationshipArc::Client.new.arc_stats(agent_id: "synthetic")[:milestone_count].zero?',
+      'identity'                 => 'Legion::Extensions::Agentic::Self::Identity::Client.new.identity_status[:maturity] == :nascent',
+      'metacognition'            => 'Legion::Extensions::Agentic::Self::Metacognition::Client.new.introspect[:cognitive][:status] == :no_tick_data',
+      'personality'              => 'Legion::Extensions::Agentic::Self::Personality::Client.new.personality_profile[:traits][:openness] == 0.5',
+      'self_model'               => 'Legion::Extensions::Agentic::Self::SelfModel::Client.new.add_self_knowledge(name: "test")[:state] == :ignorant',
+      'reflection'               => 'Legion::Extensions::Agentic::Self::Reflection::Client.new.reflect(tick_results: {})[:cognitive_health] == 1.0',
+      'self_talk'                => "begin\n#{dialogue}\nend"
     }
     Dir.mktmpdir do |dir|
       checks.each do |component, check|
         env = { 'LEGION_DNS_BOOTSTRAP' => 'false', 'HOME' => dir }
-        _, error, status = Open3.capture3(env, RbConfig.ruby, "-rlegion/extensions/agentic/self/#{component}/client",
-                                          '-e', "abort unless #{check}", chdir: dir)
+        program = "require 'legion/extensions/agentic/self/#{component}/client'\nabort unless #{check}"
+        _, error, status = Open3.capture3(env, RbConfig.ruby, '-e', program, chdir: dir)
         expect(status).to be_success, "#{component} failed: #{error}"
       end
     end
@@ -417,7 +436,7 @@ RSpec.describe Legion::Extensions::Agentic::Self, 'settings' do
     with_settings(reflection: { prediction_confidence_low: 0.2, health_weights: weights }) do
       result = session.reflect(tick_results: tick.merge(private_text: 'not a measurement'))
       expect(result).to include(reflections_generated: 0, cognitive_health: 0.25)
-      expect(Legion::JSON.dump(session.snapshot)).not_to include('not a measurement')
+      expect(json_dump(session.snapshot)).not_to include('not a measurement')
     end
     expect(session.reflect(tick_results: tick)[:reflections_generated]).to eq(1)
   end

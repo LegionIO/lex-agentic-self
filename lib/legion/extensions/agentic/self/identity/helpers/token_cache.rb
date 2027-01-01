@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/self/settings'
+require 'concurrent/map'
 
 module Legion
   module Extensions
@@ -9,48 +10,41 @@ module Legion
         module Identity
           module Helpers
             module TokenCache
-              @mutex = Mutex.new
-              @tokens = {}
+              TOKENS = Concurrent::Map.new
 
-              module_function
+              extend self
 
               def store(worker_id:, token:, expires_in:, **)
-                @mutex.synchronize do
-                  @tokens[worker_id] = {
-                    access_token: token,
-                    expires_at:   Time.now + expires_in,
-                    acquired_at:  Time.now
-                  }
-                end
+                now = Time.now
+                entry = { access_token: token.dup.freeze, expires_at: (now + expires_in).freeze, acquired_at: now.freeze }.freeze
+                Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache::TOKENS[worker_id] = entry
+                entry.transform_values(&:dup)
               end
 
               def fetch(worker_id:, **)
-                @mutex.synchronize do
-                  entry = @tokens[worker_id]
-                  return nil unless entry
-                  return nil if Time.now >= entry[:expires_at]
+                entry = Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache::TOKENS[worker_id]
+                return nil unless entry
+                return nil if Time.now >= entry[:expires_at]
 
-                  entry
-                end
+                entry.transform_values(&:dup)
               end
 
               def approaching_expiry?(worker_id:, buffer: Legion::Extensions::Agentic::Self.settings[:identity][:entra][:token_refresh_buffer], **)
                 raise ArgumentError, 'invalid token refresh buffer' unless buffer.is_a?(Integer) && buffer >= 0
 
-                @mutex.synchronize do
-                  entry = @tokens[worker_id]
-                  return true unless entry
+                entry = Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache::TOKENS[worker_id]
+                return true unless entry
 
-                  (entry[:expires_at] - Time.now) < buffer
-                end
+                (entry[:expires_at] - Time.now) < buffer
               end
 
               def clear(worker_id:, **)
-                @mutex.synchronize { @tokens.delete(worker_id) }
+                Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache::TOKENS.delete(worker_id)&.transform_values(&:dup)
               end
 
               def clear_all
-                @mutex.synchronize { @tokens.clear }
+                Legion::Extensions::Agentic::Self::Identity::Helpers::TokenCache::TOKENS.clear
+                {}
               end
             end
           end

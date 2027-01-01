@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'securerandom'
+
+require 'legion/extensions/agentic/self/anchor/helpers/errors'
+
 module Legion
   module Extensions
     module Agentic
@@ -10,7 +14,7 @@ module Legion
               attr_reader :id, :anchor_id, :material, :created_at
               attr_accessor :length, :flexibility
 
-              def initialize(anchor_id:, material: :steel, length: nil, flexibility: nil)
+              def initialize(anchor_id:, material: :steel, length: nil, flexibility: nil, **)
                 validate_material!(material)
                 @id          = SecureRandom.uuid
                 @anchor_id   = anchor_id
@@ -20,20 +24,20 @@ module Legion
                 @created_at  = Time.now.utc
               end
 
-              def extend!(amount: 0.1)
+              def extend!(amount: 0.1, **)
                 @length = (@length + amount.abs).clamp(0.0, 1.0).round(10)
               end
 
-              def shorten!(amount: 0.1)
+              def shorten!(amount: 0.1, **)
                 @length = (@length - amount.abs).clamp(0.0, 1.0).round(10)
               end
 
-              def wear!(rate: 0.05)
+              def wear!(rate: 0.05, **)
                 @flexibility = (@flexibility - rate.abs).clamp(0.0, 1.0).round(10)
               end
 
               def broken?
-                @flexibility < Constants::BREAK_THRESHOLD
+                @flexibility < Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants::BREAK_THRESHOLD
               end
 
               def elastic?
@@ -53,7 +57,9 @@ module Legion
               end
 
               def flexibility_label
-                Constants.label_for(Constants::FLEXIBILITY_LABELS, @flexibility)
+                Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants::FLEXIBILITY_LABELS, @flexibility
+                )
               end
 
               def to_h
@@ -70,14 +76,12 @@ module Legion
                 }
               end
 
-              private
-
               def validate_material!(val)
-                return if Constants::CHAIN_MATERIALS.include?(val.to_sym)
+                return if Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants::CHAIN_MATERIALS.include?(val.to_sym)
 
-                raise ArgumentError,
+                raise Legion::Extensions::Agentic::Self::Anchor::Helpers::ValidationError,
                       "unknown material: #{val.inspect}; " \
-                      "must be one of #{Constants::CHAIN_MATERIALS.inspect}"
+                      "must be one of #{Legion::Extensions::Agentic::Self::Anchor::Helpers::Constants::CHAIN_MATERIALS.inspect}"
               end
 
               def material_flexibility

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/self_model/helpers/capability'
 require 'legion/extensions/agentic/self/self_model/helpers/knowledge_domain'
@@ -10,7 +12,18 @@ module Legion
       module Self
         module SelfModel
           module Helpers
+            module CapabilityState
+              include Legion::Logging::Helper
+
+              def model
+                @model ||= Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel.new
+              end
+            end
+
             class SelfModel
+              extend Legion::Logging::Helper
+              include Legion::Logging::Helper
+
               METHOD_LABEL = /\A[a-z][a-z0-9_.-]{0,63}\z/
               VALID_OUTCOMES = [true, false].freeze
 
@@ -24,10 +37,12 @@ module Legion
                 model = new
                 methods = {}
                 outcomes.last(limits[:max_history]).each do |row|
-                  next unless row.is_a?(Hash) && VALID_OUTCOMES.include?(row[:success])
+                  next unless row.is_a?(Hash) && Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel::VALID_OUTCOMES.include?(row[:success])
 
                   label = row[:method]
-                  next unless label.is_a?(String) && label.ascii_only? && METHOD_LABEL.match?(label)
+                  unless label.is_a?(String) && label.ascii_only? && Legion::Extensions::Agentic::Self::SelfModel::Helpers::SelfModel::METHOD_LABEL.match?(label)
+                    next
+                  end
 
                   next if methods.size >= limits[:max_methods] && !methods.key?(label)
 
@@ -38,7 +53,12 @@ module Legion
                   model.record_outcome(capability_id: capability.id, predicted: capability.competence, actual: row[:success])
                   yield row if block_given?
                 end
-                methods.transform_values { |capability| capability.to_h.slice(:competence, :attempts, :successes) }
+                scores = methods.transform_values { |capability| capability.to_h.slice(:competence, :attempts, :successes) }
+                log.debug do
+                  "action=method_competence history=#{outcomes.size} methods=#{scores.size} attempts=#{model.history.size} " \
+                    "successes=#{scores.values.sum { |score| score[:successes] }}"
+                end
+                scores
               end
 
               attr_reader :capabilities, :knowledge_domains, :predictions, :history
@@ -57,6 +77,7 @@ module Legion
                 Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: limits)
                 return nil if @capabilities.size >= limits[:max_methods]
 
+                log.debug { "action=add_capability existing=#{@capabilities.size}" }
                 @cap_counter += 1
                 cap_id = :"cap_#{@cap_counter}"
                 cap = Legion::Extensions::Agentic::Self::SelfModel::Helpers::Capability.new(id: cap_id, name: name, domain: domain, competence: competence)
@@ -70,6 +91,7 @@ module Legion
                 Legion::Extensions::Agentic::Self::Helpers::Validation.competence!(values: rules)
                 return nil if @knowledge_domains.size >= rules[:max_knowledge_domains]
 
+                log.debug { "action=add_knowledge_domain existing=#{@knowledge_domains.size}" }
                 @dom_counter += 1
                 dom_id = :"dom_#{@dom_counter}"
                 dom = Legion::Extensions::Agentic::Self::SelfModel::Helpers::KnowledgeDomain.new(id: dom_id, name: name, depth: depth, breadth: breadth)
@@ -96,6 +118,7 @@ module Legion
                 return nil unless cap
 
                 limit = Legion::Extensions::Agentic::Self.settings[:competence][:max_history]
+                log.debug { "action=record_capability_outcome retained=#{@history.size}" }
                 cap.record_attempt(predicted_success: predicted, actual_success: actual)
                 event = { type: :outcome, capability_id: capability_id, predicted: predicted,
                           actual: actual, at: Time.now.utc }

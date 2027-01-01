@@ -6,6 +6,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Runners::Identity do
   let(:client) { Legion::Extensions::Agentic::Self::Identity::Client.new }
 
   describe '#observe_behavior' do
+    it 'does not claim an observation for an unsupported dimension' do
+      expect(client.observe_behavior(dimension: :unsupported, value: 0.7))
+        .to include(success: false, recorded: false, error: :unknown_dimension)
+      expect(client.identity_status[:observation_count]).to eq(0)
+    end
+
     it 'records a single observation' do
       result = client.observe_behavior(dimension: :communication_cadence, value: 0.7)
       expect(result[:recorded]).to be true

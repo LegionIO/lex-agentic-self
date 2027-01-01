@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 require 'monitor'
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'legion/extensions/agentic/self/personality/helpers/trait_model'
@@ -11,8 +13,36 @@ module Legion
       module Self
         module Personality
           module Helpers
+            module ProfileState
+              include Legion::Logging::Helper
+
+              def personality_store
+                Legion::Extensions::Agentic::Self::Personality::Helpers::PersonalityStore.standalone
+              end
+
+              def interpret_compatibility(score)
+                return :unknown unless score.is_a?(Numeric)
+
+                limits = Legion::Extensions::Agentic::Self.settings[:personality]
+                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
+                thresholds = limits[:compatibility_thresholds]
+                if score >= thresholds[:highly_compatible]
+                  :highly_compatible
+                elsif score >= thresholds[:compatible]
+                  :compatible
+                elsif score >= thresholds[:neutral]
+                  :neutral
+                elsif score >= thresholds[:divergent]
+                  :divergent
+                else
+                  :incompatible
+                end
+              end
+            end
+
             class PersonalityStore
               include MonitorMixin
+              include Legion::Logging::Helper
 
               attr_reader :model
 
@@ -36,12 +66,14 @@ module Legion
                 scales = Legion::Extensions::Agentic::Self.settings[:tick_metrics]
                 Legion::Extensions::Agentic::Self::Helpers::Validation.tick_metrics!(values: scales)
                 metrics = Legion::Extensions::Agentic::Self::TickMetrics.extract(tick_results: tick_results)
-                synchronize do
+                changed = synchronize do
                   updated = @model.update(**extract_signals(metrics, scales))
                   partner_signals = extract_partner_signals(tick_results, scales)
                   partner_updated = @model.apply_partner_signals(**partner_signals) unless partner_signals.empty?
                   !updated.nil? || !partner_updated.nil?
                 end
+                log.debug { "action=update_personality measured=#{metrics.size} changed=#{changed}" }
+                changed
               end
 
               def full_description
@@ -67,8 +99,6 @@ module Legion
                   (1.0 - avg_diff).round(3)
                 end
               end
-
-              private
 
               def extract_partner_signals(tick_results, scales)
                 counts = partner_records(tick_results)
@@ -97,7 +127,7 @@ module Legion
                 end
               end
 
-              def partner_record?(row, key: nil)
+              def partner_record?(row, key: nil, **)
                 return false unless row.is_a?(Hash)
                 return true unless @identity
                 return false if key && key.to_s != @identity

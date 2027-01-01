@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 require 'legion/extensions/agentic/self/personality/helpers/personality_store'
 
 module Legion
@@ -9,17 +11,21 @@ module Legion
         module Personality
           module Runners
             module Personality
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
               extend self
 
               def update_personality(tick_results: {}, **)
-                personality_store.update(tick_results: tick_results)
+                changed = personality_store.update(tick_results: tick_results)
                 model = personality_store.model
 
+                log.debug { "action=update_personality observations=#{model.observation_count} formed=#{model.formed?}" }
                 {
+                  success:           true,
                   updated:           true,
+                  changed:           changed,
                   observation_count: model.observation_count,
                   formed:            model.formed?,
                   profile:           model.profile,
@@ -29,6 +35,7 @@ module Legion
 
               def personality_profile(**)
                 model = personality_store.model
+                log.debug { "action=personality_profile observations=#{model.observation_count} formed=#{model.formed?}" }
                 {
                   traits:       model.profile,
                   formed:       model.formed?,
@@ -40,6 +47,7 @@ module Legion
               end
 
               def describe_personality(**)
+                log.debug { "action=describe_personality formed=#{personality_store.model.formed?}" }
                 {
                   description: personality_store.full_description,
                   formed:      personality_store.model.formed?
@@ -49,8 +57,12 @@ module Legion
               def trait_detail(trait:, **)
                 model = personality_store.model
                 value = model.trait(trait)
-                return { trait: trait.to_sym, error: :unknown_trait } unless value
+                unless value
+                  log.debug { 'action=trait_detail status=skipped reason=unknown_trait' }
+                  return { trait: trait.to_sym, error: :unknown_trait }
+                end
 
+                log.debug { 'action=trait_detail status=found' }
                 {
                   trait:       trait.to_sym,
                   value:       value.round(3),
@@ -62,6 +74,7 @@ module Legion
 
               def personality_compatibility(other_profile:, **)
                 score = personality_store.compatibility_score(other_profile)
+                log.debug { "action=personality_compatibility measured=#{score.is_a?(Numeric)}" }
                 {
                   compatibility:  score,
                   interpretation: interpret_compatibility(score)
@@ -70,6 +83,7 @@ module Legion
 
               def personality_stats(**)
                 model = personality_store.model
+                log.debug { "action=personality_stats history=#{model.history.size} observations=#{model.observation_count}" }
                 {
                   observation_count: model.observation_count,
                   formed:            model.formed?,
@@ -81,30 +95,7 @@ module Legion
                 }
               end
 
-              private
-
-              def personality_store
-                Legion::Extensions::Agentic::Self::Personality::Helpers::PersonalityStore.standalone
-              end
-
-              def interpret_compatibility(score)
-                return :unknown unless score.is_a?(Numeric)
-
-                limits = Legion::Extensions::Agentic::Self.settings[:personality]
-                Legion::Extensions::Agentic::Self::Helpers::Validation.personality!(values: limits)
-                thresholds = limits[:compatibility_thresholds]
-                if score >= thresholds[:highly_compatible]
-                  :highly_compatible
-                elsif score >= thresholds[:compatible]
-                  :compatible
-                elsif score >= thresholds[:neutral]
-                  :neutral
-                elsif score >= thresholds[:divergent]
-                  :divergent
-                else
-                  :incompatible
-                end
-              end
+              include Legion::Extensions::Agentic::Self::Personality::Helpers::ProfileState
             end
           end
         end

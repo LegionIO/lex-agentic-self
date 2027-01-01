@@ -11,13 +11,11 @@ module Legion
       module Self
         module DefaultModeNetwork
           class Client
-            include Runners::DefaultModeNetwork
+            include Legion::Extensions::Agentic::Self::DefaultModeNetwork::Runners::DefaultModeNetwork
 
             def initialize(dmn_engine: nil, **)
-              @dmn_engine = dmn_engine || Helpers::DmnEngine.new
+              @dmn_engine = dmn_engine || Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::DmnEngine.new
             end
-
-            private
 
             attr_reader :dmn_engine
           end

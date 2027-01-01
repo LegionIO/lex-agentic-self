@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 require 'legion/extensions/agentic/self/snapshot_fields'
 
 module Legion
@@ -9,6 +11,8 @@ module Legion
         # Keep only measured, successful phase data. In particular, a model's
         # stated confidence may prompt reflection, but is never observed accuracy.
         module TickMetrics
+          extend Legion::Logging::Helper
+
           SCORES = {
             working_memory_integration: %i[curiosity_intensity intensity resolution_rate].freeze,
             curiosity: %i[intensity].freeze, prediction_engine: %i[accuracy confidence].freeze, prediction: %i[accuracy].freeze,
@@ -21,18 +25,18 @@ module Legion
             conflict: %i[active_count].freeze, memory_consolidation: %i[pruned total].freeze, tick_state: %i[mode_transitions].freeze
           }.freeze
 
-          module_function
+          extend self
 
           def extract(tick_results:, **)
             return {} unless tick_results.is_a?(Hash)
 
             result = {}
-            SCORES.each do |phase, keys|
+            Legion::Extensions::Agentic::Self::TickMetrics::SCORES.each do |phase, keys|
               collect(result: result, data: tick_results, phase: phase, keys: keys) do |value|
                 Legion::Extensions::Agentic::Self::SnapshotFields.unit?(value: value)
               end
             end
-            COUNTS.each do |phase, keys|
+            Legion::Extensions::Agentic::Self::TickMetrics::COUNTS.each do |phase, keys|
               collect(result: result, data: tick_results, phase: phase, keys: keys) { |value| value.is_a?(Integer) && value >= 0 }
             end
             collect(result: result, data: tick_results, phase: :social_cognition, keys: [:trust_drift]) do |value|
@@ -43,6 +47,7 @@ module Legion
               value = tick_results[key]
               result[key] = value if number?(number: value) && value >= 0
             end
+            log.debug { "action=extract_metrics fields=#{tick_results.size} admitted=#{result.size} categories=#{result.keys.join(',')}" }
             result
           end
 
@@ -74,8 +79,6 @@ module Legion
 
             (result[:emotional_evaluation] ||= {})[:stability] ||= stability
           end
-
-          private_class_method :number?, :collect, :collect_stability
         end
       end
     end

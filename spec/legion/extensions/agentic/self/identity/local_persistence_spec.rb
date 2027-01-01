@@ -1,38 +1,45 @@
 # frozen_string_literal: true
 
-require 'sequel'
-require 'sequel/extensions/migration'
-require 'sqlite3'
 require 'tmpdir'
+require 'legion/data/local'
 
 RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint, 'local persistence' do
-  context 'with an isolated SQLite database' do
-    let(:db) { Sequel.sqlite(keep_reference: false) }
+  context 'with an isolated native local store' do
     let(:local) { Legion::Data::Local }
-    let(:fingerprints) { Legion::Data::Model::Local::Identity::Fingerprint.on(database: db) }
-    let(:metadata_rows) { Legion::Data::Model::Local::Identity::Meta.on(database: db) }
+    let(:storage) { Legion::Data::Model::Local::Identity::Fingerprint }
 
-    let(:migrations) do
-      gem_dir = Gem.loaded_specs.fetch('lex-agentic-self').gem_dir
-      File.join(gem_dir, 'lib/legion/extensions/agentic/self/identity/local_migrations')
+    around do |example|
+      Dir.mktmpdir('self-identity') do |directory|
+        Legion::Settings.with_overlay(data: { log: false, local: { query_log: false } }) do
+          local.setup(database: File.join(directory, 'identity.sqlite3'))
+          require 'legion/extensions/agentic/self/identity/local_models'
+          example.run
+        ensure
+          local.shutdown
+        end
+      end
     end
 
-    before do
-      Sequel::TimestampMigrator.new(db, migrations).run
-      allow(local).to receive(:connected?).and_return(true)
-      allow(local).to receive(:connection).and_return(db)
-      require 'legion/extensions/agentic/self/identity/local_models'
+    def stored_state(**)
+      names = Legion::Extensions::Agentic::Self::Identity::Helpers::Dimensions::IDENTITY_DIMENSIONS.map(&:to_s)
+      Legion::Data::Model::Local::Identity::Fingerprint.read_state(dimensions: names)
     end
 
-    after { db.disconnect }
+    def write_state(dimensions:, metadata:, **)
+      names = dimensions.map { |row| row.fetch(:dimension) }
+      state = Legion::Data::Model::Local::Identity::Fingerprint.read_state(dimensions: names)
+      Legion::Data::Model::Local::Identity::Fingerprint.save_state(
+        dimensions: dimensions, metadata: metadata, expected_metadata: state[:metadata]
+      )
+    end
 
     it 'loads an empty database and saves all dimensions plus one metadata row' do
       fingerprint = described_class.new
       expect(fingerprint.load_from_local).to be(true)
       expect(fingerprint.observation_count).to eq(0)
       expect(fingerprint.save_to_local).to be(true)
-      expect(fingerprints.select_map(:dimension)).to match_array(fingerprint.model.keys.map(&:to_s))
-      expect(metadata_rows.count).to eq(1)
+      expect(stored_state[:dimensions].map { |row| row[:dimension] }).to match_array(fingerprint.model.keys.map(&:to_s))
+      expect(stored_state[:metadata]).to include(observation_count: 0)
     end
 
     it 'updates existing rows and persists measured means and counts' do
@@ -42,11 +49,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
       9.times { fingerprint.observe(dimension: :vocabulary_patterns, value: 0.9) }
       expect(fingerprint.save_to_local).to be(true)
 
-      rows = fingerprints.where(dimension: 'vocabulary_patterns')
-      expect(rows.count).to eq(1)
-      expect(rows.get(:mean)).to be > 0.5
-      expect(rows.get(:observations)).to eq(10)
-      expect(metadata_rows.select_map(:observation_count)).to eq([10])
+      rows = stored_state[:dimensions].select { |row| row[:dimension] == 'vocabulary_patterns' }
+      expect(rows.size).to eq(1)
+      expect(rows.first[:mean]).to be > 0.5
+      expect(rows.first[:observations]).to eq(10)
+      expect(stored_state[:metadata]).to include(observation_count: 10)
     end
 
     it 'round-trips the measured model, maturity and entropy trend' do
@@ -57,7 +64,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
       5.times { first.current_entropy(observations: { communication_cadence: 0.0 }) }
       expect(first.entropy_trend).to eq(:rising)
       expect(first.save_to_local).to be(true)
-      metadata = Legion::JSON.load(metadata_rows.get(:entropy_history))
+      metadata = json_load(stored_state[:metadata][:entropy_history])
       expect(metadata).to include(format: 2)
       expect(metadata[:entries].size).to eq(10)
       expect(metadata[:entries].first).to include(:entropy, :at)
@@ -74,11 +81,12 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
       end
     end
 
-    it 'converts legacy deviations once and preserves the old array of entropy samples' do
-      fingerprints.insert(dimension: 'communication_cadence', mean: 0.5, variance: 0.3,
-                          observations: 42, last_observed: Time.now.utc)
+    it 'keeps legacy standard deviations and history in their existing wire representation' do
       history = [{ entropy: 0.3, at: Time.utc(2026, 1, 1).iso8601 }]
-      metadata_rows.insert(observation_count: 42, entropy_history: Legion::JSON.dump(history))
+      write_state(
+        dimensions: [{ dimension: 'communication_cadence', mean: 0.5, variance: 0.3, observations: 42, last_observed: Time.now.utc }],
+        metadata:   { observation_count: 42, entropy_history: json_dump(history) }
+      )
       fingerprint = described_class.new
       expect(fingerprint.model[:communication_cadence][:observations]).to eq(42)
       expect(fingerprint.model[:communication_cadence][:variance]).to be_within(1e-9).of(0.09)
@@ -87,7 +95,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
       fingerprint.observe(dimension: :communication_cadence, value: 0.8)
       expect(fingerprint.model[:communication_cadence][:variance]).to be_within(1e-9).of(0.0891)
       expect(fingerprint.save_to_local).to be(true)
-      expect(Legion::JSON.load(metadata_rows.get(:entropy_history))).to include(format: 2)
+      expect(json_load(stored_state[:metadata][:entropy_history])).to be_a(Array)
+      legacy = stored_state[:dimensions].find { |row| row[:dimension] == 'communication_cadence' }
+      expect(legacy[:variance]).to be_within(1e-10).of(Math.sqrt(0.0891))
 
       restored = described_class.new
       expect(restored.observation_count).to eq(43)
@@ -95,10 +105,11 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
     end
 
     it 'accepts the existing format-2 data with its original variance and skips unknown dimensions' do
-      fingerprints.insert(dimension: 'temporal_patterns', mean: 0.75, variance: 0.04, observations: 6)
-      fingerprints.insert(dimension: 'ignored_dimension', mean: 0.9, observations: 1)
-      metadata_rows.insert(observation_count: 6,
-                           entropy_history:   Legion::JSON.dump({ format: 2, entries: [] }))
+      write_state(
+        dimensions: [{ dimension: 'temporal_patterns', mean: 0.75, variance: 0.04, observations: 6, last_observed: nil },
+                     { dimension: 'ignored_dimension', mean: 0.9, variance: 0.0, observations: 1, last_observed: nil }],
+        metadata:   { observation_count: 6, entropy_history: json_dump({ format: 2, entries: [] }) }
+      )
       fingerprint = described_class.new
       expect(fingerprint.model[:temporal_patterns]).to include(mean: 0.75, variance: 0.04, observations: 6)
       expect(fingerprint.model).not_to have_key(:ignored_dimension)
@@ -106,78 +117,27 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
     end
 
     it 'restores the recorded observation count even when no dimension rows remain' do
-      metadata_rows.insert(observation_count: 57, entropy_history: Legion::JSON.dump([]))
+      write_state(dimensions: [], metadata: { observation_count: 57, entropy_history: json_dump([]) })
       expect(described_class.new.observation_count).to eq(57)
     end
 
-    it 'rolls back the initial dimension rows if the format marker cannot be inserted' do
-      fingerprint = described_class.new
-      db.run(<<~SQL)
-        CREATE TRIGGER reject_meta_insert BEFORE INSERT ON #{Legion::Data::Model::Local::Identity::Meta.table_name}
-        BEGIN
-          SELECT RAISE(FAIL, 'marker write failed');
-        END;
-      SQL
-
-      expect(fingerprint.save_to_local).to be(false)
-      expect(fingerprints.count).to eq(0)
-      expect(metadata_rows.count).to eq(0)
-    end
-
-    it 'loads a consistent snapshot while another connection upgrades a legacy store' do
-      Dir.mktmpdir('identity-fingerprint') do |directory|
-        path = File.join(directory, 'fingerprint.sqlite3')
-        reader_db = Sequel.sqlite(path, timeout: 5000, keep_reference: false)
-        Sequel::TimestampMigrator.new(reader_db, migrations).run
-        reader_db.run('PRAGMA journal_mode = WAL')
-        writer_db = Sequel.sqlite(path, timeout: 5000, keep_reference: false)
-        Legion::Data::Model::Local::Identity::Fingerprint.on(database: reader_db).insert(dimension: 'communication_cadence', mean: 0.5, variance: 0.3,
-                                                                                         observations: 1, last_observed: Time.now.utc)
-        Legion::Data::Model::Local::Identity::Meta.on(database: reader_db).insert(observation_count: 1, entropy_history: Legion::JSON.dump([]))
-        allow(local).to receive(:connection).and_return(reader_db)
-        reader = described_class.new
-        writer = described_class.new
-        allow(writer).to receive(:local_data_connection).and_return(writer_db)
-
-        # Commit the writer after the reader sees the old marker but before it reads the dimensions.
-        saved = nil
-        upgrade = -> { saved ||= writer.save_to_local }
-        metadata = Legion::Data::Model::Local::Identity::Meta.on(database: reader_db).with_extend do
-          define_method(:first) do |*args|
-            super(*args).tap { upgrade.call }
-          end
-        end
-        allow(Legion::Data::Model::Local::Identity::Meta).to receive(:on).and_call_original
-        allow(Legion::Data::Model::Local::Identity::Meta).to receive(:on).with(database: reader_db).and_return(metadata)
-
-        expect(reader.load_from_local).to be(true)
-        expect(saved).to be(true)
-        expect(reader.model[:communication_cadence][:variance]).to be_within(1e-9).of(0.09)
-        written = Legion::Data::Model::Local::Identity::Fingerprint.on(database: writer_db)
-        expect(written.where(dimension: 'communication_cadence').get(:variance)).to be_within(1e-9).of(0.09)
-        expect(Legion::JSON.load(Legion::Data::Model::Local::Identity::Meta.on(database: writer_db).get(:entropy_history))).to include(format: 2)
-        allow(local).to receive(:connection).and_return(writer_db)
-        expect(described_class.new.model[:communication_cadence][:variance]).to be_within(1e-9).of(writer.model[:communication_cadence][:variance])
-      ensure
-        reader_db&.disconnect
-        writer_db&.disconnect
-      end
-    end
-
-    it 'rolls back the dimension writes if metadata cannot be committed' do
+    it 'reports partial native effects truthfully and can resume an identical save' do
       fingerprint = described_class.new
       fingerprint.observe(dimension: :emotional_response, value: 0.3)
-      expect(fingerprint.save_to_local).to be(true)
-      saved = fingerprints.order(:id).all
-      db.run(<<~SQL)
-        CREATE TRIGGER reject_meta_update BEFORE UPDATE ON #{Legion::Data::Model::Local::Identity::Meta.table_name}
-        BEGIN
-          SELECT RAISE(ABORT, 'simulated metadata failure');
-        END;
-      SQL
-      fingerprint.observe(dimension: :emotional_response, value: 0.9)
+      original = storage.method(:write_dimension)
+      calls = 0
+      allow(storage).to receive(:write_dimension) do |**arguments|
+        calls += 1
+        raise IOError, 'synthetic interruption' if calls == 2
+
+        original.call(**arguments)
+      end
       expect(fingerprint.save_to_local).to be(false)
-      expect(fingerprints.order(:id).all).to eq(saved)
+      expect(stored_state[:dimensions].size).to eq(1)
+      expect(stored_state[:metadata][:observation_count]).to eq(1)
+      allow(storage).to receive(:write_dimension).and_call_original
+      expect(fingerprint.save_to_local).to be(true)
+      expect(stored_state[:dimensions].size).to eq(6)
       expect(described_class.new.observation_count).to eq(1)
     end
 
@@ -185,8 +145,8 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
       fingerprint = described_class.new
       fingerprint.observe(dimension: :decision_patterns, value: 0.4)
       before = fingerprint.snapshot
-      fingerprints.insert(dimension: 'decision_patterns', mean: 0.9, observations: 3)
-      metadata_rows.insert(observation_count: 3, entropy_history: '{bad data')
+      write_state(dimensions: [{ dimension: 'decision_patterns', mean: 0.9, variance: 0.0, observations: 3, last_observed: nil }],
+                  metadata:   { observation_count: 3, entropy_history: '{bad data' })
       expect(fingerprint).to receive(:handle_exception).with(
         an_instance_of(Legion::JSON::ParseError), level: :warn, operation: :identity_fingerprint_decode
       ) do |error|
@@ -201,7 +161,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
       )
       expect(fingerprint.load_from_local).to be(false)
       expect(fingerprint.snapshot).to eq(before)
-      metadata_rows.update(entropy_history: Legion::JSON.dump({ format: 99, entries: [] }))
+      write_state(dimensions: [], metadata: { observation_count: 3, entropy_history: json_dump({ format: 99, entries: [] }) })
       expect(fingerprint.load_from_local).to be(false)
       expect(fingerprint.snapshot).to eq(before)
     end
@@ -216,20 +176,23 @@ RSpec.describe Legion::Extensions::Agentic::Self::Identity::Helpers::Fingerprint
       legacy = described_class.new
       legacy.observe(dimension: :communication_cadence, value: 0.9)
       expect(legacy.save_to_local).to be(true)
-      saved = fingerprints.order(:id).all
-      expect(local).not_to receive(:connected?)
-      expect(local).not_to receive(:connection)
+      saved = stored_state
+      RSpec::Mocks.with_temporary_scope do
+        expect(local).not_to receive(:connected?)
+        expect(storage).not_to receive(:read_state)
+        expect(storage).not_to receive(:save_state)
 
-      session = Legion::Extensions::Agentic::Self.session(agent_id: 'agent-a', identity: 'partner-a')
-      expect(session.identity_status[:observation_count]).to eq(0)
-      session.observe_tick(tick_results: {}, observations: { communication_cadence: 0.05 })
-      resumed = Legion::Extensions::Agentic::Self.session(agent_id: 'agent-a', identity: 'partner-a')
-      expect(resumed.restore(snapshot: Legion::JSON.load(Legion::JSON.dump(session.snapshot)))).to be(true)
-      expect(resumed.identity_status.dig(:model, :communication_cadence, :mean)).to be_within(0.0001).of(0.05)
-      isolated = described_class.new(local_persistence: false)
-      expect(isolated.save_to_local).to be_nil
-      expect(isolated.load_from_local).to be_nil
-      expect(fingerprints.order(:id).all).to eq(saved)
+        session = Legion::Extensions::Agentic::Self.session(agent_id: 'agent-a', identity: 'partner-a')
+        expect(session.identity_status[:observation_count]).to eq(0)
+        session.observe_tick(tick_results: {}, observations: { communication_cadence: 0.05 })
+        resumed = Legion::Extensions::Agentic::Self.session(agent_id: 'agent-a', identity: 'partner-a')
+        expect(resumed.restore(snapshot: json_load(json_dump(session.snapshot)))).to be(true)
+        expect(resumed.identity_status.dig(:model, :communication_cadence, :mean)).to be_within(0.0001).of(0.05)
+        isolated = described_class.new(local_persistence: false)
+        expect(isolated.save_to_local).to be_nil
+        expect(isolated.load_from_local).to be_nil
+      end
+      expect(stored_state).to eq(saved)
     end
   end
 

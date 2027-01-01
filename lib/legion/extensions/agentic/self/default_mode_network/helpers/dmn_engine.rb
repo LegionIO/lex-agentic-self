@@ -1,13 +1,25 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
       module Self
         module DefaultModeNetwork
           module Helpers
+            module IdleState
+              include Legion::Logging::Helper
+
+              def dmn_engine
+                @dmn_engine ||= Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::DmnEngine.new
+              end
+            end
+
             class DmnEngine
-              include Constants
+              include Legion::Logging::Helper
+
+              include Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants
 
               attr_reader :mode, :last_stimulus_at, :thoughts, :thought_history, :wandering_seeds
 
@@ -21,7 +33,8 @@ module Legion
 
               # --- Stimulus / Mode ---
 
-              def register_stimulus(source: nil)
+              def register_stimulus(source: nil, **)
+                log.debug { "action=register_stimulus previous_mode=#{@mode}" }
                 @last_stimulus_at = Time.now.utc
                 previous          = @mode
                 @mode             = :active
@@ -32,9 +45,9 @@ module Legion
                 elapsed = idle_duration
                 previous = @mode
 
-                @mode = if elapsed >= Constants::DEEP_IDLE_THRESHOLD
+                @mode = if elapsed >= Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::DEEP_IDLE_THRESHOLD
                           :deep_idle
-                        elsif elapsed >= Constants::IDLE_THRESHOLD
+                        elsif elapsed >= Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::IDLE_THRESHOLD
                           :idle
                         elsif @mode == :active && elapsed.positive?
                           :transitioning
@@ -52,14 +65,15 @@ module Legion
               # --- Thought Generation ---
 
               def generate_thought
+                log.debug { "action=generate_thought mode=#{@mode} retained=#{@thoughts.size}" }
                 roll = rand
-                thought = if roll < Constants::SELF_REFERENTIAL_PROBABILITY
+                thought = if roll < Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::SELF_REFERENTIAL_PROBABILITY
                             self_reflect
-                          elsif roll < Constants::SELF_REFERENTIAL_PROBABILITY + Constants::SOCIAL_REPLAY_PROBABILITY
+                          elsif roll < Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::SELF_REFERENTIAL_PROBABILITY + Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::SOCIAL_REPLAY_PROBABILITY
                             social_replay(interaction: random_seed(:social))
-                          elsif roll < Constants::SELF_REFERENTIAL_PROBABILITY +
-                                       Constants::SOCIAL_REPLAY_PROBABILITY +
-                                       Constants::PLANNING_PROBABILITY
+                          elsif roll < Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::SELF_REFERENTIAL_PROBABILITY +
+                                       Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::SOCIAL_REPLAY_PROBABILITY +
+                                       Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::PLANNING_PROBABILITY
                             plan_spontaneously(goal: random_seed(:goal))
                           else
                             wander(seed: random_seed(:concept))
@@ -68,12 +82,12 @@ module Legion
                 thought
               end
 
-              def self_reflect(topic: nil)
+              def self_reflect(topic: nil, **)
                 topics        = %i[identity values goals capabilities limitations purpose growth]
                 chosen_topic  = topic || topics.sample
-                chain         = build_association_chain(chosen_topic, Constants::MAX_ASSOCIATION_CHAIN)
+                chain         = build_association_chain(chosen_topic, Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::MAX_ASSOCIATION_CHAIN)
 
-                WanderingThought.new(
+                Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::WanderingThought.new(
                   seed:              chosen_topic,
                   association_chain: chain,
                   domain:            :self,
@@ -82,11 +96,11 @@ module Legion
                 )
               end
 
-              def social_replay(interaction: nil)
+              def social_replay(interaction: nil, **)
                 seed  = interaction || :recent_interaction
-                chain = build_association_chain(seed, Constants::MAX_ASSOCIATION_CHAIN)
+                chain = build_association_chain(seed, Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::MAX_ASSOCIATION_CHAIN)
 
-                WanderingThought.new(
+                Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::WanderingThought.new(
                   seed:              seed,
                   association_chain: chain,
                   domain:            :social,
@@ -95,11 +109,11 @@ module Legion
                 )
               end
 
-              def plan_spontaneously(goal: nil)
+              def plan_spontaneously(goal: nil, **)
                 seed  = goal || :unresolved_objective
-                chain = build_association_chain(seed, Constants::MAX_ASSOCIATION_CHAIN)
+                chain = build_association_chain(seed, Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::MAX_ASSOCIATION_CHAIN)
 
-                WanderingThought.new(
+                Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::WanderingThought.new(
                   seed:              seed,
                   association_chain: chain,
                   domain:            :planning,
@@ -108,11 +122,11 @@ module Legion
                 )
               end
 
-              def wander(seed: nil)
+              def wander(seed: nil, **)
                 anchor = seed || random_seed(:concept)
-                chain  = build_association_chain(anchor, Constants::MAX_ASSOCIATION_CHAIN)
+                chain  = build_association_chain(anchor, Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::MAX_ASSOCIATION_CHAIN)
 
-                WanderingThought.new(
+                Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::WanderingThought.new(
                   seed:              anchor,
                   association_chain: chain,
                   domain:            :associative,
@@ -123,17 +137,18 @@ module Legion
 
               # --- Retrieval ---
 
-              def salient_thoughts(count: 5)
+              def salient_thoughts(count: 5, **)
                 @thoughts.sort_by { |t| -t.salience }.first(count)
               end
 
-              def thoughts_of_type(type:)
+              def thoughts_of_type(type:, **)
                 @thoughts.select { |t| t.thought_type == type.to_sym }
               end
 
               # --- Lifecycle ---
 
               def decay_all
+                log.debug { "action=decay_thoughts count=#{@thoughts.size}" }
                 @thoughts.each(&:decay)
                 faded = @thoughts.select(&:faded?)
                 faded.each { |t| archive_thought(t) }
@@ -148,7 +163,7 @@ module Legion
               def to_h
                 {
                   mode:             @mode,
-                  mode_label:       Constants::ACTIVITY_LABELS[@mode],
+                  mode_label:       Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::ACTIVITY_LABELS[@mode],
                   idle_duration:    idle_duration.round(2),
                   thought_count:    @thoughts.size,
                   history_count:    @thought_history.size,
@@ -156,22 +171,20 @@ module Legion
                 }
               end
 
-              private
-
               def store_thought(thought)
                 @thoughts << thought
-                prune_thoughts if @thoughts.size > Constants::MAX_WANDERING_THOUGHTS
+                prune_thoughts if @thoughts.size > Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::MAX_WANDERING_THOUGHTS
                 thought
               end
 
               def archive_thought(thought)
                 @thought_history << thought.to_h
-                @thought_history.shift while @thought_history.size > Constants::MAX_THOUGHT_HISTORY
+                @thought_history.shift while @thought_history.size > Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::MAX_THOUGHT_HISTORY
               end
 
               def prune_thoughts
                 @thoughts.sort_by! { |t| -t.salience }
-                @thoughts.pop while @thoughts.size > Constants::MAX_WANDERING_THOUGHTS
+                @thoughts.pop while @thoughts.size > Legion::Extensions::Agentic::Self::DefaultModeNetwork::Helpers::Constants::MAX_WANDERING_THOUGHTS
               end
 
               def build_association_chain(seed, max_hops)

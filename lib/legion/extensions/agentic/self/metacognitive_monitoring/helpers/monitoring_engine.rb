@@ -1,22 +1,37 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
       module Self
         module MetacognitiveMonitoring
           module Helpers
+            module JudgmentState
+              include Legion::Logging::Helper
+
+              def monitoring_engine
+                @monitoring_engine ||= Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::MonitoringEngine.new
+              end
+            end
+
             class MonitoringEngine
+              include Legion::Logging::Helper
+
               attr_reader :judgments, :calibration, :domain_calibrations
 
               def initialize
                 @judgments           = {}
-                @calibration         = CalibrationTracker.new
+                @calibration         = Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::CalibrationTracker.new
                 @domain_calibrations = {}
               end
 
-              def record_judgment(type:, domain:, predicted_confidence: DEFAULT_CONFIDENCE, effort: 0.5)
-                judgment = MonitoringJudgment.new(
+              def record_judgment(type:, domain:,
+                                  predicted_confidence: Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::DEFAULT_CONFIDENCE,
+                                  effort: 0.5, **)
+                log.debug { "action=record_monitoring_judgment existing=#{@judgments.size}" }
+                judgment = Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::MonitoringJudgment.new(
                   judgment_type:        type,
                   domain:               domain,
                   predicted_confidence: predicted_confidence,
@@ -28,7 +43,8 @@ module Legion
                 judgment
               end
 
-              def resolve_judgment(judgment_id:, actual_outcome:)
+              def resolve_judgment(judgment_id:, actual_outcome:, **)
+                log.debug { 'action=resolve_monitoring_judgment' }
                 judgment = @judgments[judgment_id]
                 return nil unless judgment
 
@@ -44,9 +60,13 @@ module Legion
                 judgment
               end
 
-              def feeling_of_knowing(domain:, query: nil)
-                domain_cal   = domain_calibration_for(domain)
-                base_conf    = domain_cal.empty? ? DEFAULT_CONFIDENCE : domain_cal.calibration_score
+              def feeling_of_knowing(domain:, query: nil, **)
+                domain_cal = domain_calibration_for(domain)
+                base_conf = if domain_cal.empty?
+                              Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::DEFAULT_CONFIDENCE
+                            else
+                              domain_cal.calibration_score
+                            end
                 richness_mod = query.to_s.split.size * 0.02
                 confidence   = [(base_conf + richness_mod).clamp(0.0, 1.0), 1.0].min
 
@@ -58,9 +78,13 @@ module Legion
                 )
               end
 
-              def judgment_of_learning(domain:, content: nil)
-                domain_cal  = domain_calibration_for(domain)
-                base_conf   = domain_cal.empty? ? DEFAULT_CONFIDENCE : domain_cal.calibration_score
+              def judgment_of_learning(domain:, content: nil, **)
+                domain_cal = domain_calibration_for(domain)
+                base_conf = if domain_cal.empty?
+                              Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::DEFAULT_CONFIDENCE
+                            else
+                              domain_cal.calibration_score
+                            end
                 length_mod  = [(content.to_s.length * 0.001), 0.1].min
                 confidence  = (base_conf + length_mod).clamp(0.0, 1.0)
 
@@ -80,7 +104,7 @@ module Legion
                 @judgments.values.select(&:underconfident?)
               end
 
-              def average_effort(window: CALIBRATION_WINDOW)
+              def average_effort(window: Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::CALIBRATION_WINDOW, **)
                 recent = @judgments.values.last(window)
                 return 0.0 if recent.empty?
 
@@ -120,16 +144,14 @@ module Legion
                 }
               end
 
-              private
-
               def domain_calibration_for(domain)
-                @domain_calibrations[domain] ||= CalibrationTracker.new
+                @domain_calibrations[domain] ||= Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::CalibrationTracker.new
               end
 
               def prune_judgments
-                return unless @judgments.size > MAX_JUDGMENTS
+                return unless @judgments.size > Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::MAX_JUDGMENTS
 
-                oldest_keys = @judgments.keys.first(@judgments.size - MAX_JUDGMENTS)
+                oldest_keys = @judgments.keys.first(@judgments.size - Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::MAX_JUDGMENTS)
                 oldest_keys.each { |k| @judgments.delete(k) }
               end
             end

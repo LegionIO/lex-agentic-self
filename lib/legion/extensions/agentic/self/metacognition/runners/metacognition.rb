@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/metacognition/helpers/snapshot_store'
+
+require 'legion/logging'
+
 require 'legion/extensions/agentic/self/settings'
 
 module Legion
@@ -9,6 +13,7 @@ module Legion
         module Metacognition
           module Runners
             module Metacognition
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -26,7 +31,7 @@ module Legion
                           snapshot_store.latest
                         end
 
-                log.debug "[metacognition] introspect: #{model.dig(:architecture, :loaded_count)} extensions loaded"
+                log.debug { "[metacognition] introspect: #{model.dig(:architecture, :loaded_count)} extensions loaded" }
                 model
               end
 
@@ -34,6 +39,7 @@ module Legion
                 model = introspect(tick_results: tick_results, subsystem_states: subsystem_states)
                 prose = Legion::Extensions::Agentic::Self::Metacognition::Helpers::NarratorBridge.narrate_self_model(model)
 
+                log.debug { "action=self_narrative generated=#{!prose.nil?}" }
                 {
                   prose:     prose,
                   health:    model.dig(:cognitive, :health),
@@ -53,6 +59,7 @@ module Legion
                 latest = snapshot_store.latest
                 state = latest&.dig(:subsystems, sym)
 
+                log.debug { "action=explain_subsystem loaded=#{loaded} category=#{category} observed=#{!state.nil?}" }
                 {
                   subsystem: sym,
                   extension: ext_sym,
@@ -65,6 +72,7 @@ module Legion
               def architecture_overview(**)
                 model = introspect
 
+                log.debug { "action=architecture_overview loaded=#{model.dig(:architecture, :loaded_count)}" }
                 {
                   identity:     model[:identity],
                   architecture: model[:architecture],
@@ -74,6 +82,7 @@ module Legion
               end
 
               def health_trend(limit: Legion::Extensions::Agentic::Self.settings[:metacognition][:health_trend_limit], **)
+                log.debug { "action=health_trend snapshots=#{snapshot_store.size} limit=#{limit}" }
                 {
                   trend:     snapshot_store.health_trend(limit: limit),
                   snapshots: snapshot_store.size,
@@ -82,6 +91,7 @@ module Legion
               end
 
               def architecture_changes(**)
+                log.debug { "action=architecture_changes snapshots=#{snapshot_store.size}" }
                 {
                   changes:   snapshot_store.architecture_changes,
                   snapshots: snapshot_store.size
@@ -89,6 +99,7 @@ module Legion
               end
 
               def metacognition_stats(**)
+                log.debug { "action=metacognition_stats snapshots=#{snapshot_store.size}" }
                 {
                   snapshots_stored:   snapshot_store.size,
                   latest_stale:       snapshot_store.stale?,
@@ -98,18 +109,7 @@ module Legion
                 }
               end
 
-              private
-
-              def snapshot_store
-                @snapshot_store ||= Legion::Extensions::Agentic::Self::Metacognition::Helpers::SnapshotStore.new
-              end
-
-              def capability_summary
-                latest = snapshot_store.latest
-                return {} unless latest&.dig(:capabilities)
-
-                latest[:capabilities].transform_values { |v| v[:active] }
-              end
+              include Legion::Extensions::Agentic::Self::Metacognition::Helpers::IntrospectionState
             end
           end
         end

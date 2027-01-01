@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 require 'legion/extensions/agentic/self/helpers/validation'
 
 module Legion
@@ -8,7 +10,24 @@ module Legion
       module Self
         module Metacognition
           module Helpers
+            module IntrospectionState
+              include Legion::Logging::Helper
+
+              def snapshot_store
+                @snapshot_store ||= Legion::Extensions::Agentic::Self::Metacognition::Helpers::SnapshotStore.new
+              end
+
+              def capability_summary
+                latest = snapshot_store.latest
+                return {} unless latest&.dig(:capabilities)
+
+                latest[:capabilities].transform_values { |v| v[:active] }
+              end
+            end
+
             class SnapshotStore
+              include Legion::Logging::Helper
+
               attr_reader :snapshots
 
               def initialize(**)
@@ -18,6 +37,7 @@ module Legion
               def store(model)
                 limits = Legion::Extensions::Agentic::Self.settings[:metacognition]
                 Legion::Extensions::Agentic::Self::Helpers::Validation.metacognition!(values: limits)
+                log.debug { "action=store_snapshot retained=#{@snapshots.size}" }
                 @snapshots << model
                 excess = @snapshots.size - limits[:max_snapshots]
                 @snapshots.shift(excess) if excess.positive?
@@ -80,6 +100,7 @@ module Legion
               end
 
               def clear
+                log.debug { "action=clear_snapshots count=#{@snapshots.size}" }
                 @snapshots.clear
               end
             end

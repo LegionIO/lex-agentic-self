@@ -9,11 +9,11 @@ module Legion
         module NarrativeSelf
           module Helpers
             class NarrativeThread
-              include Constants
+              include Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants
 
               attr_reader :id, :theme, :domain, :strength, :episode_ids, :created_at
 
-              def initialize(theme:, domain: :general)
+              def initialize(theme:, domain: :general, **)
                 @id          = SecureRandom.uuid
                 @theme       = theme
                 @domain      = domain
@@ -26,7 +26,7 @@ module Legion
                 return if @episode_ids.include?(episode_id)
 
                 @episode_ids << episode_id
-                @episode_ids.shift if @episode_ids.size > MAX_CHAPTER_SIZE
+                @episode_ids.shift if @episode_ids.size > Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::MAX_CHAPTER_SIZE
                 reinforce
               end
 
@@ -35,11 +35,11 @@ module Legion
               end
 
               def decay
-                @strength = [(@strength - THREAD_DECAY), 0.0].max
+                @strength = [(@strength - Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::THREAD_DECAY), 0.0].max
               end
 
               def weak?
-                @strength < SIGNIFICANCE_FLOOR
+                @strength < Legion::Extensions::Agentic::Self::NarrativeSelf::Helpers::Constants::SIGNIFICANCE_FLOOR
               end
 
               def size

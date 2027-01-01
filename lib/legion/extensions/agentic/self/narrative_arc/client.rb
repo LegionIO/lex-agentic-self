@@ -12,13 +12,11 @@ module Legion
       module Self
         module NarrativeArc
           class Client
-            include Runners::Narrative
+            include Legion::Extensions::Agentic::Self::NarrativeArc::Runners::Narrative
 
             def initialize(**)
-              @arc_engine = Helpers::ArcEngine.new
+              @arc_engine = Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::ArcEngine.new
             end
-
-            private
 
             attr_reader :arc_engine
           end

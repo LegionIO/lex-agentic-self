@@ -1,32 +1,47 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
       module Self
         module NarrativeArc
           module Helpers
+            module NarrativeState
+              include Legion::Logging::Helper
+
+              def arc_engine
+                @arc_engine ||= Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::ArcEngine.new
+              end
+            end
+
             class ArcEngine
+              include Legion::Logging::Helper
+
               attr_reader :arcs
 
               def initialize
                 @arcs = {}
               end
 
-              def create_arc(title:, domain: :general, initial_tension: Constants::DEFAULT_TENSION)
-                return nil if @arcs.size >= Constants::MAX_ARCS
+              def create_arc(title:, domain: :general, initial_tension: Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::Constants::DEFAULT_TENSION,
+                             **)
+                log.debug { "action=create_narrative_arc existing=#{@arcs.size}" }
+                return nil if @arcs.size >= Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::Constants::MAX_ARCS
 
-                arc = Arc.new(title: title, domain: domain, initial_tension: initial_tension)
+                arc = Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::Arc.new(title: title, domain: domain, initial_tension: initial_tension)
                 @arcs[arc.arc_id] = arc
                 arc
               end
 
               def add_beat(arc_id:, content:, intensity: 0.5, beat_type: :rising_action,
-                           domain: :general, emotional_charge: 0.0)
+                           domain: :general, emotional_charge: 0.0, **)
+                log.debug { 'action=add_narrative_beat' }
                 arc = @arcs[arc_id]
                 return { success: false, reason: :arc_not_found } unless arc
 
-                beat = BeatEvent.new(
+                beat = Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::BeatEvent.new(
                   content:          content,
                   intensity:        intensity,
                   beat_type:        beat_type,
@@ -92,8 +107,6 @@ module Legion
                 }
               end
 
-              private
-
               def recurring_beat_pattern?(beat_type)
                 arc_with_beat_type_count = @arcs.values.count do |arc|
                   arc.beats.any? { |b| b.beat_type == beat_type }
@@ -102,7 +115,7 @@ module Legion
               end
 
               def unresolved_high_tension?
-                active_arcs.any? { |arc| arc.tension_level >= Constants::CLIMAX_THRESHOLD }
+                active_arcs.any? { |arc| arc.tension_level >= Legion::Extensions::Agentic::Self::NarrativeArc::Helpers::Constants::CLIMAX_THRESHOLD }
               end
 
               def rapid_resolution_pattern?

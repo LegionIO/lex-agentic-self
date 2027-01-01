@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/narrative_identity'
+
+require 'legion/json/helper'
+
 require 'legion/extensions/agentic/self/helpers/validation'
 require 'time'
 require 'timeout'
@@ -15,7 +19,44 @@ module Legion
       module Self
         module RelationshipArc
           module Helpers
+            module RelationshipState
+              include Legion::Logging::Helper
+
+              def arc_engine_for(agent_id)
+                @arc_engines ||= {}
+                @arc_engines[agent_id.to_s] ||= Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::ArcEngine.new(agent_id: agent_id.to_s)
+              end
+
+              def stamp_narrative_episode(milestone)
+                narrator = resolve_narrative_identity
+                return unless narrator
+
+                narrator.record_episode(
+                  content:           milestone.description,
+                  episode_type:      :relationship,
+                  emotional_valence: 0.3,
+                  significance:      milestone.significance,
+                  domain:            :relationship,
+                  tags:              ['partner', 'milestone', milestone.type.to_s]
+                )
+              rescue IOError, SystemCallError, Timeout::Error => e
+                error = RuntimeError.new("Narrative episode recording failed (#{e.class.name})")
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :stamp_narrative_episode, source_class: e.class.name)
+              end
+
+              def resolve_narrative_identity
+                @narrative_client ||= Legion::Extensions::Agentic::Self::NarrativeIdentity::Client.new
+              rescue IOError, SystemCallError, Timeout::Error => e
+                error = RuntimeError.new("Narrative client initialization failed (#{e.class.name})")
+                error.set_backtrace(["#{File.basename(__FILE__)}:#{__LINE__}:in '#{__method__}'"])
+                handle_exception(error, level: :error, operation: :resolve_narrative_identity, source_class: e.class.name)
+                nil
+              end
+            end
+
             class ArcEngine
+              include Legion::JSON::Helper
               include Legion::Logging::Helper
 
               attr_reader :agent_id, :current_chapter, :milestones
@@ -37,6 +78,7 @@ module Legion
                 limit = limits[:max_milestones]
                 ms = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Milestone.new(type: type, description: description,
                                                                                                 significance: significance)
+                log.debug { "action=add_relationship_milestone existing=#{@milestones.size} type=#{ms.type}" }
                 @milestones << ms
                 @milestones.shift(@milestones.size - limit) if @milestones.size > limit
                 @revision += 1
@@ -48,6 +90,7 @@ module Legion
                 chapters = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::CHAPTERS
                 return if chapters.index(new_chapter) <= chapters.index(@current_chapter)
 
+                log.info { "action=advance_relationship_chapter from=#{@current_chapter} to=#{new_chapter}" }
                 @current_chapter = new_chapter
                 @revision += 1
               end
@@ -87,7 +130,7 @@ module Legion
                 tags = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::TAG_PREFIX
                 return [Legion::Gaia::TrackerPersistence.snapshot_entry(identity: @agent_id, payload: arc_state_hash, tags: tags)] if @hosted
 
-                [{ content: Legion::JSON.dump(arc_state_hash), tags: tags + [@agent_id], source_channel: 'gaia',
+                [{ content: json_dump(arc_state_hash), tags: tags + [@agent_id], source_channel: 'gaia',
                    access_scope: 'private', identity_principal_id: nil }]
               end
 
@@ -97,7 +140,7 @@ module Legion
                 entry = latest_snapshot(store: store)
                 return false unless entry && entry[:content].is_a?(String)
 
-                parsed = Legion::JSON.load(entry[:content])
+                parsed = json_load(entry[:content])
                 return false unless parsed.is_a?(Hash) && parsed[:agent_id] == @agent_id
                 return false if @hosted && parsed[:identity] != @agent_id
 
@@ -127,9 +170,7 @@ module Legion
                   relationship_health: @last_health, milestone_count: @milestones.size }
               end
 
-              private
-
-              def latest_snapshot(store:)
+              def latest_snapshot(store:, **)
                 tags = Legion::Extensions::Agentic::Self::RelationshipArc::Helpers::Constants::TAG_PREFIX
                 unless @hosted
                   result = store.query(text: 'relationship_arc', tags: tags + [@agent_id])

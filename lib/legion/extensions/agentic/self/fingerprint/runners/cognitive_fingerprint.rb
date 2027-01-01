@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/fingerprint/helpers/fingerprint_engine'
+
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,14 +11,17 @@ module Legion
         module Fingerprint
           module Runners
             module CognitiveFingerprint
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
               def record_observation(category:, value:, partner_identity: nil, **)
                 category = category.to_sym
                 result   = engine_for(partner_identity).record_observation(category: category, value: value.to_f)
-                log.debug "[cognitive_fingerprint] record category=#{category} " \
-                          "baseline=#{result[:baseline]&.round(4)} samples=#{result[:samples]}"
+                log.debug do
+                  "[cognitive_fingerprint] record category=#{category} " \
+                    "baseline=#{result[:baseline]&.round(4)} samples=#{result[:samples]}"
+                end
                 result
               end
 
@@ -38,14 +45,17 @@ module Legion
               end
 
               def trait_profile(partner_identity: nil, **)
+                log.debug { "action=trait_profile scoped=#{!partner_identity.nil?}" }
                 { profile: engine_for(partner_identity).trait_profile }
               end
 
               def strongest_traits(top_n: 3, partner_identity: nil, **)
+                log.debug { "action=strongest_traits limit=#{top_n.to_i}" }
                 { traits: engine_for(partner_identity).strongest_traits(top_n.to_i) }
               end
 
               def weakest_traits(top_n: 3, partner_identity: nil, **)
+                log.debug { "action=weakest_traits limit=#{top_n.to_i}" }
                 { traits: engine_for(partner_identity).weakest_traits(top_n.to_i) }
               end
 
@@ -53,20 +63,23 @@ module Legion
                 engine = engine_for(partner_identity)
                 confidence = engine.identity_confidence
                 label      = engine.identity_label
-                log.debug "[cognitive_fingerprint] confidence=#{confidence.round(4)} label=#{label}"
+                log.debug { "[cognitive_fingerprint] confidence=#{confidence.round(4)} label=#{label}" }
                 { confidence: confidence, label: label }
               end
 
               def fingerprint_hash(partner_identity: nil, **)
+                log.debug { "action=fingerprint_hash scoped=#{!partner_identity.nil?}" }
                 { fingerprint_hash: engine_for(partner_identity).fingerprint_hash }
               end
 
               def fingerprint_report(partner_identity: nil, **)
+                log.debug { "action=fingerprint_report scoped=#{!partner_identity.nil?}" }
                 engine_for(partner_identity).fingerprint_report
               end
 
               def fingerprint_status(partner_identity: nil, **)
                 engine = engine_for(partner_identity)
+                log.debug { "action=fingerprint_status traits=#{engine.trait_count} samples=#{engine.sample_count}" }
                 {
                   trait_count:  engine.trait_count,
                   sample_count: engine.sample_count,
@@ -83,19 +96,7 @@ module Legion
                 { erased: true, identity: identity }
               end
 
-              def tracked_partners
-                fingerprint_registry.keys.compact
-              end
-
-              private
-
-              def engine_for(partner_identity)
-                fingerprint_registry[partner_identity] ||= Helpers::FingerprintEngine.new
-              end
-
-              def fingerprint_registry
-                @fingerprint_registry ||= {}
-              end
+              include Legion::Extensions::Agentic::Self::Fingerprint::Helpers::PartnerRegistry
             end
           end
         end

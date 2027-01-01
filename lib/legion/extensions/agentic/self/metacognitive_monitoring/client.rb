@@ -1,5 +1,11 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/self/metacognitive_monitoring/version'
+require 'legion/extensions/agentic/self/metacognitive_monitoring/helpers/constants'
+require 'legion/extensions/agentic/self/metacognitive_monitoring/helpers/monitoring_judgment'
+require 'legion/extensions/agentic/self/metacognitive_monitoring/helpers/calibration_tracker'
+require 'legion/extensions/agentic/self/metacognitive_monitoring/helpers/monitoring_engine'
+
 require 'legion/extensions/agentic/self/metacognitive_monitoring/runners/metacognitive_monitoring'
 
 module Legion
@@ -8,13 +14,11 @@ module Legion
       module Self
         module MetacognitiveMonitoring
           class Client
-            include Runners::MetacognitiveMonitoring
+            include Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Runners::MetacognitiveMonitoring
 
-            def initialize(engine: nil)
-              @monitoring_engine = engine || Helpers::MonitoringEngine.new
+            def initialize(engine: nil, **)
+              @monitoring_engine = engine || Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::MonitoringEngine.new
             end
-
-            private
 
             attr_reader :monitoring_engine
           end

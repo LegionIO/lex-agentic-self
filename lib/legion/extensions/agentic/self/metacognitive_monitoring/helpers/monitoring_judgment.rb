@@ -12,7 +12,9 @@ module Legion
               attr_reader :id, :judgment_type, :domain, :predicted_confidence, :actual_outcome,
                           :effort_level, :resolved, :created_at
 
-              def initialize(judgment_type:, domain:, predicted_confidence: DEFAULT_CONFIDENCE, effort_level: 0.5)
+              def initialize(judgment_type:, domain:,
+                             predicted_confidence: Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::DEFAULT_CONFIDENCE,
+                             effort_level: 0.5, **)
                 @id                   = SecureRandom.uuid
                 @judgment_type        = judgment_type
                 @domain               = domain
@@ -23,7 +25,7 @@ module Legion
                 @created_at           = Time.now.utc
               end
 
-              def resolve!(actual:)
+              def resolve!(actual:, **)
                 @actual_outcome = actual.clamp(0.0, 1.0)
                 @resolved       = true
                 self
@@ -38,21 +40,23 @@ module Legion
               def overconfident?
                 return false unless resolved
 
-                calibration_error > OVERCONFIDENCE_THRESHOLD
+                calibration_error > Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::OVERCONFIDENCE_THRESHOLD
               end
 
               def underconfident?
                 return false unless resolved
 
-                calibration_error < UNDERCONFIDENCE_THRESHOLD
+                calibration_error < Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::UNDERCONFIDENCE_THRESHOLD
               end
 
               def confidence_label
-                CONFIDENCE_LABELS.find { |range, _| range.cover?(predicted_confidence) }&.last
+                Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::CONFIDENCE_LABELS.find do |range, _|
+                  range.cover?(predicted_confidence)
+                end&.last
               end
 
               def effort_label
-                EFFORT_LABELS.find { |range, _| range.cover?(effort_level) }&.last
+                Legion::Extensions::Agentic::Self::MetacognitiveMonitoring::Helpers::EFFORT_LABELS.find { |range, _| range.cover?(effort_level) }&.last
               end
 
               def to_h
