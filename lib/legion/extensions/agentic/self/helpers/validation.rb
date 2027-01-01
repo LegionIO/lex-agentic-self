@@ -13,12 +13,22 @@ module Legion
             class << self
               # A partial provider reply can already contain every expected label.
               def completed_assistant_text?(response:, **)
-                return false unless response.is_a?(Legion::LLM::Inference::Response) && response.tools == []
+                return false unless response.is_a?(Legion::LLM::Inference::Response) && completed_tool_results?(response.tools)
                 return false unless response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason])
                 return false unless response.message.is_a?(Hash) && response.message[:role] == :assistant
 
                 text = response.message[:content]
                 text.is_a?(String) && text.valid_encoding? && (text.encoding == Encoding::UTF_8 || text.ascii_only?) && !text.strip.empty?
+              end
+
+              # Core owns tool execution. Only completed server tool records may
+              # accompany the final answer; pending client calls remain unfinished.
+              def completed_tool_results?(tools)
+                tools.is_a?(Array) && tools.all? do |tool|
+                  tool.is_a?(Legion::Extensions::Llm::Canonical::ToolCall) &&
+                    %i[special registry extension mcp].include?(tool.source) &&
+                    %i[success error].include?(tool.status) && !tool.result.nil?
+                end
               end
 
               def initiative!(values:, **)

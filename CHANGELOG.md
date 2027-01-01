@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.33] - 2027-01-01
+
+### Changed
+- Use published Legion LLM 0.16.41's canonical `Legion::LLM.chat` for Reflection and SelfTalk. Leave eligible registered tool offers and bounded execution to core, retaining system prompts, service identity, disabled debate and completed typed response checks.
+- Accept completed server tool records alongside final assistant text while rejecting pending client calls and unfinished answers. Keep tool output separate from human evidence. Verify the release against the published core artifact without a pinned core companion.
+
 ## [0.1.32] - 2026-12-31
 
 ### Fixed

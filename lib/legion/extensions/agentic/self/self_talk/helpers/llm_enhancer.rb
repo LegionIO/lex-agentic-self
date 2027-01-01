@@ -27,12 +27,10 @@ module Legion
               PROMPT
 
               extend Legion::Logging::Helper
-              extend Legion::LLM::Helper
-
               extend self
 
               def available?(**)
-                connected = llm_connected?
+                connected = Legion::LLM.started?
                 log.debug { 'action=inference status=skipped reason=not_connected' } unless connected
                 connected
               end
@@ -46,7 +44,9 @@ module Legion
                             "system_bytes=#{Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize} " \
                             "prior_turns=#{prior_turns.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                response = llm_chat(message: prompt, **request_options(operation: :generate_turn))
+                # Published LLM helper cannot carry the canonical system and debate keywords.
+                # rubocop:disable-next Legion/HelperMigration/DirectLlm
+                response = Legion::LLM.chat(message: prompt, **request_options(operation: :generate_turn))
                 elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
                 unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
                   log.warn { "action=generate_turn status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }
@@ -71,7 +71,8 @@ module Legion
                             "system_bytes=#{Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize} " \
                             "turns=#{turns.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                response = llm_chat(message: prompt, **request_options(operation: :summarize_dialogue))
+                # rubocop:disable-next Legion/HelperMigration/DirectLlm
+                response = Legion::LLM.chat(message: prompt, **request_options(operation: :summarize_dialogue))
                 elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
                 unless Legion::Extensions::Agentic::Self::Helpers::Validation.completed_assistant_text?(response: response)
                   log.warn { "action=summarize_dialogue status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }
@@ -94,7 +95,7 @@ module Legion
                   class: name, client: client, user_agent: client,
                   requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
                 }
-                { system: Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer::SYSTEM_PROMPT, caller: caller, debate: false, tools: [], tool_choice: { mode: :none } }
+                { system: Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer::SYSTEM_PROMPT, caller: caller, debate: false }
               end
 
               def build_generate_turn_prompt(voice_type:, topic:, prior_turns:, **)

@@ -5,7 +5,7 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 ## Overview
 
 **Gem**: `lex-agentic-self`
-**Version**: 0.1.32
+**Version**: 0.1.33
 **Namespace**: `Legion::Extensions::Agentic::Self`
 
 ## Sub-Modules
@@ -30,13 +30,15 @@ Domain consolidation gem for self-model, identity, metacognition, and self-aware
 | `Self::DefaultModeNetwork` | DMN analog — active during self-referential processing |
 | `Self::RelationshipArc` | Tracks relationship milestones and bond progression with other agents; stamps NarrativeIdentity episodes on milestone events |
 
-Reflection and SelfTalk use `Legion::LLM::Helper#llm_chat` once per assisted
-operation. Each request includes the system prompt and service identity and
-sets `tools: []`, `tool_choice: { mode: :none }` and `debate: false`.
+Reflection and SelfTalk use the canonical `Legion::LLM.chat` operation once per
+assisted operation. Each request includes the system prompt and service identity,
+leaves registered tool selection to Legion LLM, and sets `debate: false`.
 Reflection accepts a `prompt:` keyword. Both helpers read `response.message[:content]`
-only from a completed assistant response with no tool calls and an `end_turn`
-or `stop_sequence` stop. The runners keep local results when the service is
-stopped or a reply is missing, partial, filtered or unusable. Exceptions from
+only from a completed assistant response with an `end_turn` or `stop_sequence`
+stop. Completed server tool records may accompany the final answer; pending client
+tool calls and tool result contents are never treated as human evidence. The runners
+keep local results when the service is stopped or a reply is missing, partial,
+filtered or unusable. Exceptions from
 readiness checks, routing and providers propagate to the caller.
 
 Dream reflection accepts screened text in `dream_results[:evidence]`. Counts
@@ -387,11 +389,11 @@ setting and restart the host.
 
 ## Dependencies
 
-The gem requires `legion-cache`, `legion-crypt >= 1.6.2`, `legion-data >= 1.11.24`, `legion-json`, `legion-llm >= 0.16.61`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service. Readiness failures propagate to the caller; an offline service keeps the mechanical dialogue and reflection paths available. Controlled requests retain their system prompt and service identity, explicitly disable tools and debate, and accept only completed assistant text.
+The gem requires `legion-cache`, `legion-crypt >= 1.6.2`, `legion-data >= 1.11.24`, `legion-json`, `legion-llm >= 0.16.41`, `legion-logging >= 1.5.0`, `legion-settings >= 1.4.5`, `legion-transport` and `faraday ~> 2.0` (for Identity Microsoft Graph API calls). Loading a standalone client does not start the LLM service. Readiness failures propagate to the caller; an offline service keeps the mechanical dialogue and reflection paths available. Canonical requests retain their system prompt and service identity, allow the core's registered tools, disable debate, and accept only completed assistant text.
 
-Published core 0.16.41 carries the no-tools request fields but lacks the corresponding native injection/execution guard. It cannot qualify this enrichment contract. Self retains its prior native helper API and declared LLM floor; the floor alone does not prove enforcement. A qualified core artifact and final released-dependency checks remain release prerequisites.
+Published core 0.16.41 provides the canonical chat and typed response contract used here. Self does not request `tool_choice: none`; core owns eligible tool offers, execution and bounded rounds. Self consumes final assistant text without interpreting tool output as a human witness.
 
-Local fingerprint persistence requires native no-argument named-model binding across store shutdown/reopen. Data 1.11.23 requires a database argument and cannot provide that binding contract. The Data 1.11.24 publication requirement remains explicit; a consumer test using its pending source does not establish a released-only installation.
+Local fingerprint persistence requires native no-argument named-model binding across store shutdown/reopen. Data 1.11.23 requires a database argument and cannot provide that binding contract. Published Data 1.11.26 provides the native binding used by this release.
 
 Initiative selection uses `lex-agentic-affect`, `lex-agentic-learning`,
 `lex-coldstart` and `lex-synapse` through their local calculation APIs. Coldstart 0.1.7

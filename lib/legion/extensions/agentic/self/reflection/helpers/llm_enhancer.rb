@@ -39,31 +39,29 @@ module Legion
               PROMPT
 
               extend Legion::Logging::Helper
-              extend Legion::LLM::Helper
               extend Legion::JSON::Helper
 
               extend self
 
               def available?(**)
-                connected = llm_connected?
+                connected = Legion::LLM.started?
                 log.debug { 'action=inference status=skipped reason=not_connected' } unless connected
                 connected
               end
 
               def enhance(prompt:, phase: 'reflection', **)
                 return unless available?
+                raise ArgumentError, 'prompt is required' if prompt.nil?
 
-                unless prompt.nil?
-                  input_bytes = prompt.is_a?(String) ? prompt.bytesize : :unknown
-                  log.unknown "action=gaia_llm_call source=lex-agentic-self operation=enhance api=chat input_bytes=#{input_bytes} " \
-                              "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize}"
-                end
+                input_bytes = prompt.is_a?(String) ? prompt.bytesize : :unknown
+                log.unknown "action=gaia_llm_call source=lex-agentic-self operation=enhance api=chat input_bytes=#{input_bytes} " \
+                            "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                response = llm_chat(
-                  message: prompt,
-                  system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT,
-                  **request_options(phase: phase)
-                )
+                # Published LLM helper cannot carry the canonical system and debate keywords.
+                # rubocop:disable-next Legion/HelperMigration/DirectLlm
+                response = Legion::LLM.chat(message: prompt,
+                                            system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT,
+                                            **request_options(phase: phase))
                 response_text(response: response, started: started, action: :enhance)
               rescue StandardError => e
                 handle_exception(e, level: :warn, handled: false, operation: :enhance)
@@ -79,11 +77,10 @@ module Legion
                             "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT.bytesize} " \
                             "monitors=#{Array(monitors_data).size} health_scores=#{health_scores.size}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                response = llm_chat(
-                  message: prompt,
-                  system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT,
-                  **request_options(phase: 'reflection')
-                )
+                # rubocop:disable-next Legion/HelperMigration/DirectLlm
+                response = Legion::LLM.chat(message: prompt,
+                                            system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::SYSTEM_PROMPT,
+                                            **request_options(phase: 'reflection'))
                 text = response_text(response: response, started: started, action: :enhance_reflection)
                 parse_enhance_reflection_response(text) if text
               rescue StandardError => e
@@ -106,11 +103,10 @@ module Legion
                             "system_bytes=#{Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::DREAM_PROMPT.bytesize} " \
                             "admitted=#{evidence.values.sum(&:size)}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
-                response = llm_chat(
-                  message: prompt,
-                  system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::DREAM_PROMPT,
-                  **request_options(phase: 'dream_reflection')
-                )
+                # rubocop:disable-next Legion/HelperMigration/DirectLlm
+                response = Legion::LLM.chat(message: prompt,
+                                            system:  Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhancer::DREAM_PROMPT,
+                                            **request_options(phase: 'dream_reflection'))
                 text = response_text(response: response, started: started, action: :dream_reflection)
                 parse_reflect_on_dream_response(text) if text
               rescue StandardError => e
@@ -125,7 +121,7 @@ module Legion
                   class: name, client: client, user_agent: client,
                   requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
                 }
-                { caller: caller, debate: false, tools: [], tool_choice: { mode: :none } }
+                { caller: caller, debate: false }
               end
 
               def response_text(response:, started:, action:, **)

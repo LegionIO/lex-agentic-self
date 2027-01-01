@@ -23,7 +23,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       expect(Legion::LLM::Inference::Executor).to receive(:new).exactly(5).times.and_wrap_original do |original, request|
         executor = original.call(request)
         expect(executor.request).to equal(request)
-        expect(executor.native_dispatch_tools).to eq({})
+        expect(executor.native_dispatch_tools).to include(:legion_list_special_tools)
         expect(executor).to receive(:call).once.and_return(responses.fetch(requests.size))
         requests << request
         executor
@@ -57,8 +57,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
         expect(request.messages.first.role).to eq(:user)
         expect(request.system).to eq(system)
         expect(request.tools).to eq([])
-        expect(request.tool_choice).to eq(mode: :none)
-        expect(request.tools_disabled?).to be(true)
+        expect(request.tool_choice).to eq(mode: :auto)
         expect(request.extra).to include(debate: false)
         expect(request.caller).to include(
           extension: 'lex-agentic-self', mode: mode, phase: phase,
@@ -116,7 +115,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       end
     end
 
-    it 'rejects malformed, non-assistant and tool-bearing envelopes before parsing text' do
+    it 'rejects malformed, non-assistant and pending client-tool envelopes before parsing text' do
       answer = reply(content: 'A plausible observation.')
       tool = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'check', source: :client, status: :pending)
       invalid = "\xFF".dup.force_encoding(Encoding::UTF_8)
@@ -128,6 +127,18 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
         allow(Legion::LLM).to receive(:chat).and_return(response)
         expect(described_class.enhance(prompt: 'Reflect')).to be_nil
       end
+    end
+
+    it 'accepts a completed registered tool round once and keeps its result out of reflection text' do
+      tool = Legion::Extensions::Llm::Canonical::ToolCall.build(
+        name: 'lookup', source: :registry, status: :success, result: 'REFLECTION: Tool data is not a human report.'
+      )
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      expect(Legion::LLM).to receive(:chat).once.and_return(
+        reply(content: 'REFLECTION: Final observation.').with(tools: [tool])
+      )
+      result = described_class.reflect_on_dream(dream_results: { evidence: { observations: ['A question remains.'] } })
+      expect(result).to eq(reflection: 'Final observation.')
     end
   end
 
@@ -153,8 +164,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       allow(Legion::LLM).to receive(:started?).and_return(true)
       response = reply(content: 'reflected')
       expect(Legion::LLM).to receive(:chat).once.with(hash_including(
-                                                        message: 'reflect on this', system: described_class::SYSTEM_PROMPT, tools: [],
-                                                        tool_choice: { mode: :none }, debate: false,
+                                                        message: 'reflect on this', system: described_class::SYSTEM_PROMPT, debate: false,
                                                         caller: hash_including(phase: 'reflection', class: described_class.name,
                                                                                client: "lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}",
                                                                                requested_by: hash_including(type: :service, credential: :internal))
@@ -182,7 +192,9 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
       allow(Legion::LLM).to receive(:started?).and_return(true)
       expect(Legion::LLM).to receive(:chat).once do |**request|
         expect(request).not_to have_key(:unexpected)
-        expect(request).to include(message: 'hello', system: described_class::SYSTEM_PROMPT, tools: [])
+        expect(request).to include(message: 'hello', system: described_class::SYSTEM_PROMPT)
+        expect(request).not_to have_key(:tools)
+        expect(request).not_to have_key(:tool_choice)
         nil
       end
       expect(described_class.enhance(prompt: 'hello', unexpected: true, system: 'override', tools: ['side effect'])).to be_nil
@@ -191,8 +203,6 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Helpers::LlmEnhanc
 
   describe '.available?' do
     it 'checks the native service without starting it' do
-      expect(described_class.method(:llm_connected?).owner).to be(Legion::LLM::Helper)
-      expect(described_class.method(:llm_chat).owner).to be(Legion::LLM::Helper)
       expect(Legion::LLM).not_to receive(:start)
       expect(described_class.available?).to be(false)
     end

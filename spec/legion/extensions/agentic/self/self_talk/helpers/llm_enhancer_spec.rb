@@ -46,9 +46,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
   end
 
   describe '.available?' do
-    it 'retains native helper interfaces and reports the actual service status' do
-      expect(described_class.method(:llm_connected?).owner).to be(Legion::LLM::Helper)
-      expect(described_class.method(:llm_chat).owner).to be(Legion::LLM::Helper)
+    it 'reports the actual service status' do
       expect(described_class.available?).to be(true)
     end
 
@@ -84,7 +82,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
       client = "lex-agentic-self/#{Legion::Extensions::Agentic::Self::VERSION}"
       expect(Legion::LLM).to receive(:chat).once.with(hash_including(
                                                         message: a_string_including('Release', 'critic', 'The evidence supports this.', 'The risk is high.'),
-                                                        system: described_class::SYSTEM_PROMPT, debate: false, tools: [], tool_choice: { mode: :none },
+                                                        system: described_class::SYSTEM_PROMPT, debate: false,
                                                         caller: hash_including(extension: 'lex-agentic-self', mode: :self_talk, phase: 'self_talk',
                                                                                operation: :generate_turn, class: described_class.name,
                                                                                client: client, user_agent: client,
@@ -125,7 +123,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::SelfTalk::Helpers::LlmEnhancer
       response = reply(content: "RECOMMENDATION: abstain\nSUMMARY: The dialogue was split. A smaller scope was suggested.")
       expect(Legion::LLM).to receive(:chat).once.with(hash_including(
                                                         message: a_string_including('Release', 'Analyst', 'Critic'), system: described_class::SYSTEM_PROMPT,
-                                                        debate: false, tools: [], tool_choice: { mode: :none },
+                                                        debate: false,
                                                         caller: hash_including(mode: :self_talk, phase: 'self_talk', operation: :summarize_dialogue)
                                                       )).and_return(response)
       expect(described_class.summarize_dialogue(topic: 'Release', turns: turns))
