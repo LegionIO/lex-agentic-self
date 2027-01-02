@@ -132,6 +132,16 @@ RSpec.describe Legion::Extensions::Agentic::Self::Reflection::Runners::Reflectio
       allow(Legion::LLM).to receive(:chat).and_return(fake_response)
     end
 
+    it 'uses the setting default and permits an explicit false opt-out' do
+      Legion::Settings.with_overlay(extensions: { agentic: { self: { reflection: { enhance: false } } } }) do
+        expect(Legion::LLM).not_to receive(:chat)
+        client.reflect(tick_results: { prediction_engine: { confidence: 0.1 } })
+      end
+
+      expect(Legion::LLM).not_to receive(:chat)
+      client.reflect(tick_results: { prediction_engine: { confidence: 0.1 } }, enhance: false)
+    end
+
     it 'surfaces inference failures during post-tick reflection' do
       allow(Legion::LLM).to receive(:chat).and_raise(Legion::LLM::ProviderError, 'provider failed')
       expect { client.reflect(tick_results: { prediction_engine: { confidence: 0.1 } }) }

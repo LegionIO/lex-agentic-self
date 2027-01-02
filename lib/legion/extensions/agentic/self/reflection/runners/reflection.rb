@@ -18,7 +18,7 @@ module Legion
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
-              def reflect(tick_results: {}, enhance: true, **)
+              def reflect(tick_results: {}, enhance: Legion::Extensions::Agentic::Self.settings[:reflection][:enhance], **)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 reflection_store.record_metrics(tick_results: tick_results)
 
@@ -60,7 +60,7 @@ module Legion
                 }
               end
 
-              def reflect_on_dream(dream_results: {}, enhance: true, **)
+              def reflect_on_dream(dream_results: {}, enhance: Legion::Extensions::Agentic::Self.settings[:reflection][:enhance], **)
                 source     = :mechanical
                 reflection = nil
 

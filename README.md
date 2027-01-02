@@ -294,7 +294,7 @@ extensions:
 | `metacognition` | `max_snapshots` 50, `snapshot_ttl` 30 seconds, `history_limit` 10, `health_trend_limit` 20 and `active_drive_limit` 3. Registry entries start at `initial_health_score` 1.0. Scores below `health_thresholds.fair` 0.4 count as degraded. |
 | `tick_metrics` | Counts reach a full signal at 10 novel items, 20 mesh messages, 10 empathy models or 5 conflicts. `partner_message_minimum` defaults to 1. |
 | `personality` | `default_trait_value` 0.5 seeds new profiles and supplies missing comparison traits. `compatibility_thresholds` controls the comparison label. `trait_alpha` 0.02 controls smoothing. `formation_threshold` defaults to 100 observations. `signal_weights` and `partner_weights` accept only known signal names. Partner measurements must exceed `partner_signal_threshold` 0.3. |
-| `reflection` | `initial_category_score` 1.0 applies to unmeasured categories. `drop_thresholds` and `severity_weights` control severity. `recent_limit` defaults to 10 items. Monitor cutoffs and `health_weights` control local reflection and health. Keep at most 100 reflections and 20 measurements. `trend_samples` defaults to 5. |
+| `reflection` | `enhance` defaults to `true`: eligible reflection and dream calls use canonical Legion LLM enrichment. Set it to `false` to retain mechanical reflection; an explicit `enhance: false` call remains a one-call opt-out. `initial_category_score` 1.0 applies to unmeasured categories. `drop_thresholds` and `severity_weights` control severity. `recent_limit` defaults to 10 items. Monitor cutoffs and `health_weights` control local reflection and health. Keep at most 100 reflections and 20 measurements. `trend_samples` defaults to 5. |
 | `relationship_arc` | Use relative `health_weights`, up to 200 milestones and chapter thresholds of 3, 10 and 25 milestones. The default `chapter_stages` are forming, established and deep. `health_baselines` supply missing measurements. |
 
 In `competence`, `confidence_thresholds` sets the low, moderate, high and very high
@@ -357,7 +357,7 @@ The selected native Crypt session supplies the cluster and Vault namespace.
 Store, read and delete use that same address, independently of `crypt.vault.kv_path`;
 rejected deletion returns `false`. No credentials are migrated or copied.
 
-Both timers default to off. In `extensions.agentic.self.identity.entra`, set
+Both Auth/identity-maintenance timers default to off. In `extensions.agentic.self.identity.entra`, set
 `rotation_enabled` to `true` to schedule credential refresh or
 `orphan_check_enabled` to `true` to schedule orphan checks. Each switch
 controls only its own timer. `credential_refresh_interval` and

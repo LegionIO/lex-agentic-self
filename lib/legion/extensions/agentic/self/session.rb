@@ -89,14 +89,16 @@ module Legion
             result
           end
 
-          def reflect(tick_results:, **)
+          def reflect(tick_results:, enhance: Legion::Extensions::Agentic::Self.settings[:reflection][:enhance], **)
             metrics = Legion::Extensions::Agentic::Self::TickMetrics.extract(tick_results: tick_results)
             if metrics.empty?
               log.debug { 'action=reflect status=skipped reason=no_measurements' }
               return { status: :skipped, meaningful: false, reason: :no_measurements }
             end
 
-            result = @lock.synchronize { @reflection.reflect(tick_results: metrics, enhance: false) }
+            # Capture the session-owned client without holding the session lock across canonical LLM I/O.
+            reflection = @lock.synchronize { @reflection }
+            result = reflection.reflect(tick_results: metrics, enhance: enhance)
             log.debug { "action=reflect status=completed measured=#{metrics.size} reflections=#{result[:reflections_generated]}" }
             result
           end
