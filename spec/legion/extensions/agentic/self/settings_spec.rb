@@ -19,6 +19,7 @@ RSpec.describe Legion::Extensions::Agentic::Self, 'settings' do
       prediction_calibration: 0.25, curiosity_effectiveness: 0.15, emotional_stability: 0.15,
       trust_drift: 0.15, memory_health: 0.15, cognitive_load: 0.15
     )
+    expect(defaults[:reflection][:enhance]).to be(true)
     expect(defaults[:relationship_arc][:health_weights]).to eq(
       attachment_strength: 0.4, reciprocity_balance: 0.3, communication_consistency: 0.3
     )
@@ -107,6 +108,18 @@ RSpec.describe Legion::Extensions::Agentic::Self, 'settings' do
       expect(configured).to eq(personality: { signal_weights: { novel_domains: 0.25 } })
     end
     expect(described_class.settings[:personality][:signal_weights][:novel_domains]).to eq(0.4)
+  end
+
+  it 'defaults session reflection enhancement on and preserves configuration and call opt-outs' do
+    reflection = session.instance_variable_get(:@reflection)
+    allow(reflection).to receive(:reflect).and_return(reflections_generated: 0)
+
+    session.reflect(tick_results: tick)
+    expect(reflection).to have_received(:reflect).with(tick_results: a_hash_including(:prediction_engine), enhance: true).once
+
+    with_settings(reflection: { enhance: false }) { session.reflect(tick_results: tick) }
+    session.reflect(tick_results: tick, enhance: false)
+    expect(reflection).to have_received(:reflect).with(tick_results: a_hash_including(:prediction_engine), enhance: false).twice
   end
 
   it 'honors profile changes from nested clients in parallel without sharing settings' do
@@ -322,8 +335,9 @@ RSpec.describe Legion::Extensions::Agentic::Self, 'settings' do
                          { deviation_scale: Float::INFINITY }, { established_at: 1 }, { initial_variance: -0.1 }],
       personality:      [{ max_history: 201 }, { partner_weights: false }, { signal_weights: { private_text: 1.0 } }, { trend_window: 4 },
                          { high_threshold: 0.35 }, { stability_scale: Float::NAN }, { default_trait_value: 1.5 }],
-      reflection:       [{ metric_window_size: 21 }, { max_reflections: 101 }, { trend_samples: 0 }, { curiosity_resolution_high: 0.1 },
-                         { health_weights: { cognitive_load: -1 } }, { emotion_flatness: 0.8 }, { mode_oscillation: 0 }],
+      reflection:       [{ enhance: nil }, { enhance: 'true' }, { metric_window_size: 21 }, { max_reflections: 101 },
+                         { trend_samples: 0 }, { curiosity_resolution_high: 0.1 }, { health_weights: { cognitive_load: -1 } },
+                         { emotion_flatness: 0.8 }, { mode_oscillation: 0 }],
       relationship_arc: [{ max_milestones: 201 }, { developing_at: 10 },  { health_weights: { attachment_strength: 2 } },
                          { chapter_stages: { developing: 'unknown' } }, { chapter_stages: { established: :initial } }]
     }

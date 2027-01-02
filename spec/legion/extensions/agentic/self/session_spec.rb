@@ -75,7 +75,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Session do
 
   it 'keeps sessions independent and rejects snapshots from another agent or human' do
     session.observe_tick(tick_results: tick, observations: observations)
-    session.reflect(tick_results: tick)
+    session.reflect(tick_results: tick, enhance: false)
     [owner.merge(agent_id: 'agent-b'), owner.merge(identity: 'principal-b')].each do |scope|
       other = Legion::Extensions::Agentic::Self.session(**scope)
       expect { other.restore(snapshot: session.snapshot) }.to raise_error(Legion::Extensions::Agentic::Self::InvalidSnapshot, /scope/)
@@ -93,7 +93,7 @@ RSpec.describe Legion::Extensions::Agentic::Self::Session do
 
     10.times { session.observe_tick(tick_results: tick, observations: observations) }
     session.check_entropy(observations: observations)
-    expect(session.reflect(tick_results: tick)).to include(reflections_generated: 1)
+    expect(session.reflect(tick_results: tick, enhance: false)).to include(reflections_generated: 1)
     encoded = json_dump(session.snapshot)
     expect(encoded).not_to include('do not retain this input', 'principal-a')
     restored = Legion::Extensions::Agentic::Self.session(agent_id: 'agent-a', identity: 'principal-a')
@@ -106,16 +106,16 @@ RSpec.describe Legion::Extensions::Agentic::Self::Session do
   end
 
   it 'restores trend measurements for future reflections' do
-    5.times { session.reflect(tick_results: { prediction_engine: { confidence: 0.95 } }) }
+    5.times { session.reflect(tick_results: { prediction_engine: { confidence: 0.95 } }, enhance: false) }
     restored = Legion::Extensions::Agentic::Self.session(agent_id: 'agent-a', identity: 'principal-a')
     restored.restore(snapshot: session.snapshot)
-    results = Array.new(5) { restored.reflect(tick_results: { prediction_engine: { confidence: 0.5 } }) }
+    results = Array.new(5) { restored.reflect(tick_results: { prediction_engine: { confidence: 0.5 } }, enhance: false) }
     expect(results.last[:new_reflections]).to include(a_hash_including(category: :prediction_calibration))
   end
 
   it 'rejects a corrupted state atomically and exposes no mutable internals' do
     session.observe_tick(tick_results: tick, observations: observations)
-    session.reflect(tick_results: tick)
+    session.reflect(tick_results: tick, enhance: false)
     before = session.snapshot
     invalid = session.snapshot
     invalid[:identity][:model][:communication_cadence][:mean] = 1.0

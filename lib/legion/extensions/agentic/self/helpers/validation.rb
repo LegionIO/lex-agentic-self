@@ -116,6 +116,7 @@ module Legion
 
               def reflection!(values:, **)
                 raise ArgumentError, 'agentic.self.reflection must be a hash' unless values.is_a?(Hash)
+                raise ArgumentError, 'reflection enhance must be boolean' unless [true, false].include?(values[:enhance])
 
                 bounded!(values, Legion::Extensions::Agentic::Self::DREAM_BOUNDS, :dream_item_limit, :dream_item_bytes)
                 fractions!(values, :initial_category_score)

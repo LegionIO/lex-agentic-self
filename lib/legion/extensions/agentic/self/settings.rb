@@ -90,7 +90,7 @@ module Legion
         def self.reflection_defaults(**)
           {
             **Legion::Extensions::Agentic::Self::DREAM_BOUNDS,
-            initial_category_score: 1.0, recent_limit: 10,
+            enhance: true, initial_category_score: 1.0, recent_limit: 10,
             severity_weights: { trivial: 0.1, notable: 0.4, significant: 0.7, critical: 1.0 },
             drop_thresholds: { notable: 0.1, significant: 0.25, critical: 0.4 },
             max_reflections: Legion::Extensions::Agentic::Self::Reflection::Helpers::Constants::MAX_REFLECTIONS,

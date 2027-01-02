@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.34] - 2027-01-01
+
+### Changed
+- Enable Self reflection enhancement by default through `extensions.agentic.self.reflection.enhance`. Session, ordinary reflection, and dream reflection use the same default while an explicit `enhance: false` remains a one-call opt-out.
+- Keep canonical LLM calls outside the Session lock, retain ordinary eligible tool handling in core, and leave Social-owned reputation admission unchanged. Entra credential maintenance remains opt-in.
+
 ## [0.1.33] - 2027-01-01
 
 ### Changed
